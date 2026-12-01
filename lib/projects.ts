@@ -711,6 +711,14 @@ export type ProjectMachine = {
   isActive: boolean;
 };
 
+/** Last known position of a machine on one of the project's active rental agreements. */
+export type ProjectMachinePosition = {
+  id: string;
+  name: string | null;
+  lat: number;
+  lng: number;
+};
+
 export type ProjectMachinesResult = {
   machines: ProjectMachine[];
   error: string | null;

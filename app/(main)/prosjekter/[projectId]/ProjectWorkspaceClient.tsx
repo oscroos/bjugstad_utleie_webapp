@@ -1,8 +1,7 @@
 "use client";
 
-import { Suspense, use, useState } from "react";
+import { Suspense, use, useCallback, useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
-import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
   IconAlertTriangle,
@@ -17,6 +16,7 @@ import {
   IconPencil,
   IconTarget,
   IconUsers,
+  IconX,
 } from "@tabler/icons-react";
 import { formatDate } from "@/lib/formatters";
 import {
@@ -29,7 +29,12 @@ import {
   type ContractTypeValue,
   type ProjectStatusValue,
 } from "@/lib/project-status";
-import type { ProjectListItem, ProjectMachinesResult, ProjectWorkspace } from "@/lib/projects";
+import type {
+  ProjectListItem,
+  ProjectMachinePosition,
+  ProjectMachinesResult,
+  ProjectWorkspace,
+} from "@/lib/projects";
 import { MachinesSectionSkeleton } from "../ProjectSkeletons";
 import ProjectSwitcher from "../ProjectSwitcher";
 import ProjectAccessPanel from "./ProjectAccessPanel";
@@ -50,6 +55,8 @@ type ProjectWorkspaceClientProps = {
   /** Streamed from the server; resolves when the Bjugstad rental lookup is done. */
   machinesPromise: Promise<ProjectMachinesResult>;
   mapFallbackCenterPromise: Promise<MapCenter | null>;
+  /** Streamed from the server; positions of the machines on the project's active agreements. */
+  machinePositionsPromise: Promise<ProjectMachinePosition[]>;
   viewer: Viewer;
   canCreateProject: boolean;
   canEdit: boolean;
@@ -86,6 +93,7 @@ export default function ProjectWorkspaceClient({
   projects,
   machinesPromise,
   mapFallbackCenterPromise,
+  machinePositionsPromise,
   viewer,
   canCreateProject,
   canEdit,
@@ -164,7 +172,12 @@ export default function ProjectWorkspaceClient({
         />
       ) : null}
       {activeTab === "map" ? (
-        <ProjectMapTab project={project} canEdit={canEdit} fallbackCenterPromise={mapFallbackCenterPromise} />
+        <ProjectMapTab
+          project={project}
+          canEdit={canEdit}
+          fallbackCenterPromise={mapFallbackCenterPromise}
+          machinePositionsPromise={machinePositionsPromise}
+        />
       ) : null}
       {activeTab === "masses" ? (
         <ProjectMassesTab project={project} canEdit={canEdit} onEdit={setEditTarget} />
@@ -562,25 +575,70 @@ function ProjectMapTab({
   project,
   canEdit,
   fallbackCenterPromise,
+  machinePositionsPromise,
 }: {
   project: ProjectWorkspace;
   canEdit: boolean;
   fallbackCenterPromise: Promise<MapCenter | null>;
+  machinePositionsPromise: Promise<ProjectMachinePosition[]>;
 }) {
+  // The zones are shown read-only until the user switches edit mode on.
+  const [editing, setEditing] = useState(false);
+  const stopEditing = useCallback(() => setEditing(false), []);
+  // Set by the zones editor: leaves edit mode, asking first if there are unsaved changes.
+  const cancelEditingRef = useRef<(() => void) | null>(null);
+
+  // The machines come from the slow rental lookup. The map does not wait for
+  // them; they are added when they arrive.
+  // null until they have arrived, so nothing claims "0 maskiner" while still loading.
+  const [machines, setMachines] = useState<ProjectMachinePosition[] | null>(null);
+  useEffect(() => {
+    let current = true;
+    machinePositionsPromise.then(
+      (positions) => {
+        if (current) setMachines(positions);
+      },
+      () => {},
+    );
+    return () => {
+      current = false;
+    };
+  }, [machinePositionsPromise]);
+
   return (
     <section className="rounded-2xl border border-slate-200 bg-white shadow-sm">
-      <div className="flex flex-col gap-3 border-b border-slate-100 px-6 py-4 sm:flex-row sm:items-center sm:justify-between">
+      <div className="flex items-center justify-between gap-3 border-b border-slate-100 px-6 py-4">
         <div>
           <h2 className="text-xl font-semibold text-slate-900">Anleggskart</h2>
           <p className="mt-0.5 text-sm text-slate-500">
-            {formatAddressInline(project) !== "-"
-              ? formatAddressInline(project)
-              : "Tegn anleggssoner i kartet og juster punktene ved behov."}
+            {[
+              formatAddressInline(project) !== "-" ? formatAddressInline(project) : null,
+              machines === null ? null : countLabel(machines.length, "maskin", "maskiner"),
+              countLabel(project.zones.length, "sone", "soner"),
+            ]
+              .filter(Boolean)
+              .join(" · ")}
           </p>
         </div>
-        <Link href="/kart" className={secondaryButtonClass}>
-          Åpne maskinkart
-        </Link>
+        {!canEdit ? null : editing ? (
+          <button
+            type="button"
+            onClick={() => cancelEditingRef.current?.()}
+            className="inline-flex shrink-0 cursor-pointer items-center justify-center gap-2 rounded-lg border border-red-200 bg-white px-4 py-2 text-sm font-semibold text-red-700 shadow-sm transition hover:bg-red-50"
+          >
+            <IconX className="h-4 w-4" />
+            Avbryt redigering
+          </button>
+        ) : (
+          <button
+            type="button"
+            onClick={() => setEditing(true)}
+            className={`${secondaryButtonClass} shrink-0 cursor-pointer`}
+          >
+            <IconPencil className="h-4 w-4" />
+            Rediger soner
+          </button>
+        )}
       </div>
       <div className="p-6">
         {project.zones.length > 0 ? (
@@ -589,6 +647,10 @@ function ProjectMapTab({
             projectId={project.id}
             initialZones={project.zones}
             canEdit={canEdit}
+            editing={editing}
+            onStopEditing={stopEditing}
+            cancelEditingRef={cancelEditingRef}
+            machines={machines}
             fallbackCenter={null}
           />
         ) : (
@@ -598,6 +660,10 @@ function ProjectMapTab({
             <ZonesEditorWithFallbackCenter
               project={project}
               canEdit={canEdit}
+              editing={editing}
+              onStopEditing={stopEditing}
+              cancelEditingRef={cancelEditingRef}
+              machines={machines}
               fallbackCenterPromise={fallbackCenterPromise}
             />
           </Suspense>
@@ -610,10 +676,18 @@ function ProjectMapTab({
 function ZonesEditorWithFallbackCenter({
   project,
   canEdit,
+  editing,
+  onStopEditing,
+  cancelEditingRef,
+  machines,
   fallbackCenterPromise,
 }: {
   project: ProjectWorkspace;
   canEdit: boolean;
+  editing: boolean;
+  onStopEditing: () => void;
+  cancelEditingRef: React.MutableRefObject<(() => void) | null>;
+  machines: ProjectMachinePosition[] | null;
   fallbackCenterPromise: Promise<MapCenter | null>;
 }) {
   const fallbackCenter = use(fallbackCenterPromise);
@@ -623,6 +697,10 @@ function ZonesEditorWithFallbackCenter({
       projectId={project.id}
       initialZones={project.zones}
       canEdit={canEdit}
+      editing={editing}
+      onStopEditing={onStopEditing}
+      cancelEditingRef={cancelEditingRef}
+      machines={machines}
       fallbackCenter={fallbackCenter}
     />
   );
@@ -696,6 +774,11 @@ function ProjectDocumentsTab({
   canEdit: boolean;
 }) {
   return <ProjectDocumentsPanel projectId={projectId} canEdit={canEdit} />;
+}
+
+/** "1 maskin", "3 maskiner", "0 soner". */
+function countLabel(count: number, singular: string, plural: string) {
+  return `${count} ${count === 1 ? singular : plural}`;
 }
 
 function formatAddressInline(project: ProjectWorkspace) {

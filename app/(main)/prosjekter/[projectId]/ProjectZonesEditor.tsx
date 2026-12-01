@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type MutableRefObject } from "react";
 import dynamic from "next/dynamic";
 import { useRouter } from "next/navigation";
 import {
@@ -12,8 +12,15 @@ import {
   IconTrash,
   IconX,
 } from "@tabler/icons-react";
+import { useDialogs } from "@/components/dialogs/ConfirmDialog";
 import { standardButtonClass } from "@/lib/buttonStyles";
-import { MAX_PROJECT_ZONES, PROJECT_ZONE_COLORS, type ProjectZone } from "@/lib/projects";
+import { countPointsInRing, type LngLat } from "@/lib/geo";
+import {
+  MAX_PROJECT_ZONES,
+  PROJECT_ZONE_COLORS,
+  type ProjectMachinePosition,
+  type ProjectZone,
+} from "@/lib/projects";
 import type { ZoneDrawMode, ZoneMapController, ZoneRing } from "./ProjectZonesMap";
 
 const ProjectZonesMap = dynamic(() => import("./ProjectZonesMap"), {
@@ -28,19 +35,41 @@ const ProjectZonesMap = dynamic(() => import("./ProjectZonesMap"), {
 type ProjectZonesEditorProps = {
   projectId: string;
   initialZones: ProjectZone[];
+  /** The user may edit this project. */
   canEdit: boolean;
+  /** Edit mode is switched on (by the Rediger button in the tab header). */
+  editing: boolean;
+  /** Called when the user leaves edit mode: after a save, or after cancelling. */
+  onStopEditing: () => void;
+  /** Filled in by this component, so the tab header's "Avbryt redigering" does the same as "Avbryt" here. */
+  cancelEditingRef: MutableRefObject<(() => void) | null>;
+  /** Positions of the project's machines, drawn on the map. Null while they are still loading. */
+  machines: ProjectMachinePosition[] | null;
   fallbackCenter: { lat: number; lng: number } | null;
 };
 
 const NEW_ID_PREFIX = "new-";
+// One shared empty list, so the map does not redraw its markers on every render while machines load.
+const EMPTY_MACHINES: ProjectMachinePosition[] = [];
+
+// The small outline button used for "Vis i kart" on a zone and "Sentrer kart" above the list.
+const smallButtonClass =
+  "inline-flex cursor-pointer items-center gap-1 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-700 shadow-sm hover:bg-slate-50";
 
 export default function ProjectZonesEditor({
   projectId,
   initialZones,
   canEdit,
+  editing,
+  onStopEditing,
+  cancelEditingRef,
+  machines,
   fallbackCenter,
 }: ProjectZonesEditorProps) {
   const router = useRouter();
+  const { confirm } = useDialogs();
+  // Nothing can be changed unless the user has edit rights AND has switched edit mode on.
+  const editable = canEdit && editing;
   const [zones, setZones] = useState<ProjectZone[]>(initialZones);
   const [savedZones, setSavedZones] = useState<ProjectZone[]>(initialZones);
   const [mode, setMode] = useState<ZoneDrawMode>("select");
@@ -49,6 +78,11 @@ export default function ProjectZonesEditor({
   const [saveError, setSaveError] = useState<string | null>(null);
   const [savedNotice, setSavedNotice] = useState(false);
   const controllerRef = useRef<ZoneMapController | null>(null);
+
+  const machinePoints = useMemo<LngLat[] | null>(
+    () => (machines ? machines.map((machine) => [machine.lng, machine.lat]) : null),
+    [machines],
+  );
 
   const isDirty = useMemo(() => JSON.stringify(zones) !== JSON.stringify(savedZones), [zones, savedZones]);
 
@@ -129,11 +163,34 @@ export default function ProjectZonesEditor({
     if (selectedZoneId === zoneId) setSelectedZoneId(null);
   }
 
-  function discardChanges() {
+  /** Avbryt: back to view mode. Unsaved changes are dropped, after asking. */
+  async function cancelEditing() {
+    if (saving) return;
+    if (isDirty) {
+      const discard = await confirm({
+        title: "Forkaste endringene?",
+        message: "Endringene i anleggssonene er ikke lagret.",
+        confirmLabel: "Forkast",
+        cancelLabel: "Fortsett å redigere",
+        closeInCorner: true,
+        tone: "danger",
+      });
+      if (!discard) return;
+    }
     setZones(savedZones);
     setSelectedZoneId(null);
     setSaveError(null);
+    setMode("select");
+    onStopEditing();
   }
+
+  // Always the latest version, so the header button sees the current unsaved state.
+  useEffect(() => {
+    cancelEditingRef.current = () => void cancelEditing();
+    return () => {
+      cancelEditingRef.current = null;
+    };
+  });
 
   async function saveZones() {
     setSaving(true);
@@ -158,7 +215,9 @@ export default function ProjectZonesEditor({
       setZones(payload.zones);
       setSavedZones(payload.zones);
       setSelectedZoneId(null);
+      setMode("select");
       setSavedNotice(true);
+      onStopEditing();
       router.refresh();
     } catch (error) {
       setSaveError(error instanceof Error ? error.message : "Kunne ikke lagre anleggssoner");
@@ -171,7 +230,7 @@ export default function ProjectZonesEditor({
 
   return (
     <div className="space-y-5">
-      {canEdit ? (
+      {editable ? (
         <div className="flex flex-wrap items-center gap-2">
           <ToolButton
             active={mode === "select"}
@@ -205,7 +264,8 @@ export default function ProjectZonesEditor({
 
       <ProjectZonesMap
         zones={zones}
-        editable={canEdit}
+        machines={machines ?? EMPTY_MACHINES}
+        editable={editable}
         mode={mode}
         selectedZoneId={selectedZoneId}
         fallbackCenter={fallbackCenter}
@@ -224,21 +284,20 @@ export default function ProjectZonesEditor({
           </span>
         </h3>
         {zones.length > 1 ? (
-          <button
-            type="button"
-            onClick={() => controllerRef.current?.fitAll()}
-            className="cursor-pointer text-sm font-semibold text-blue-700 hover:text-blue-900"
-          >
-            Vis alle i kartet
+          <button type="button" onClick={() => controllerRef.current?.fitAll()} className={smallButtonClass}>
+            <IconFocus2 className="h-4 w-4" />
+            Sentrer kart
           </button>
         ) : null}
       </div>
 
       {zones.length === 0 ? (
         <div className="rounded-xl border border-dashed border-slate-300 bg-slate-50 p-8 text-center text-sm text-slate-500">
-          {canEdit
+          {editable
             ? "Ingen anleggssoner ennå. Bruk «Tegn sone» eller «Tegn rektangel» og tegn i kartet."
-            : "Ingen anleggssoner er registrert for prosjektet."}
+            : canEdit
+              ? "Ingen anleggssoner ennå. Trykk på blyanten øverst til høyre for å tegne soner."
+              : "Ingen anleggssoner er registrert for prosjektet."}
         </div>
       ) : (
         <div className="space-y-3">
@@ -247,8 +306,10 @@ export default function ProjectZonesEditor({
               key={zone.id}
               zone={zone}
               index={index}
-              selected={zone.id === selectedZoneId}
-              canEdit={canEdit}
+              selected={editable && zone.id === selectedZoneId}
+              editable={editable}
+              // Follows the zone as it is drawn right now, also before it is saved.
+              machineCount={machinePoints ? countPointsInRing(machinePoints, zone.coordinates) : null}
               onSelect={() => {
                 setSelectedZoneId(zone.id);
                 setMode("select");
@@ -265,8 +326,22 @@ export default function ProjectZonesEditor({
         </div>
       )}
 
-      {canEdit ? (
-        <div className="flex flex-wrap items-center gap-3 border-t border-slate-100 pt-4">
+      {editable ? (
+        <div className="flex flex-wrap items-center justify-end gap-3 border-t border-slate-100 pt-4">
+          {saveError ? <span className="text-sm text-red-700">{saveError}</span> : null}
+          {invalidZone ? (
+            <span className="text-sm text-amber-700">Alle soner må ha navn og minst tre punkter.</span>
+          ) : isDirty ? (
+            <span className="text-sm text-slate-500">Du har ulagrede endringer.</span>
+          ) : null}
+          <button
+            type="button"
+            onClick={() => void cancelEditing()}
+            disabled={saving}
+            className="inline-flex cursor-pointer items-center justify-center rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-semibold text-slate-700 shadow-sm transition hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50"
+          >
+            Avbryt
+          </button>
           <button
             type="button"
             onClick={() => void saveZones()}
@@ -275,25 +350,11 @@ export default function ProjectZonesEditor({
           >
             {saving ? "Lagrer..." : "Lagre soner"}
           </button>
-          {isDirty ? (
-            <button
-              type="button"
-              onClick={discardChanges}
-              disabled={saving}
-              className="cursor-pointer text-sm font-semibold text-slate-600 hover:text-slate-900"
-            >
-              Forkast endringer
-            </button>
-          ) : null}
-          {invalidZone ? (
-            <span className="text-sm text-amber-700">Alle soner må ha navn og minst tre punkter.</span>
-          ) : isDirty ? (
-            <span className="text-sm text-slate-500">Du har ulagrede endringer.</span>
-          ) : savedNotice ? (
-            <span className="text-sm text-emerald-700">Sonene er lagret.</span>
-          ) : null}
-          {saveError ? <span className="text-sm text-red-700">{saveError}</span> : null}
         </div>
+      ) : savedNotice ? (
+        <p role="status" className="text-sm text-emerald-700">
+          Sonene er lagret.
+        </p>
       ) : null}
     </div>
   );
@@ -334,7 +395,8 @@ function ZoneCard({
   zone,
   index,
   selected,
-  canEdit,
+  editable,
+  machineCount,
   onSelect,
   onFocus,
   onRename,
@@ -347,7 +409,10 @@ function ZoneCard({
   zone: ProjectZone;
   index: number;
   selected: boolean;
-  canEdit: boolean;
+  /** Edit mode: name field, colour picker, the list of points and the delete button are shown. */
+  editable: boolean;
+  /** Machines whose last known position is inside the zone. Null while the machines are loading. */
+  machineCount: number | null;
   onSelect: () => void;
   onFocus: () => void;
   onRename: (name: string) => void;
@@ -365,15 +430,23 @@ function ZoneCard({
         selected ? "border-blue-400 ring-2 ring-blue-100" : "border-slate-200"
       }`}
     >
-      <div className="flex flex-wrap items-center gap-3 border-b border-slate-100 px-4 py-3">
-        <button
-          type="button"
-          onClick={onSelect}
-          aria-label="Velg sone"
-          className="h-5 w-5 shrink-0 cursor-pointer rounded-full ring-2 ring-white shadow"
-          style={{ backgroundColor: zone.color }}
-        />
-        {canEdit ? (
+      <div className={`flex flex-wrap items-center gap-3 px-4 py-3 ${editable ? "border-b border-slate-100" : ""}`}>
+        {editable ? (
+          <button
+            type="button"
+            onClick={onSelect}
+            aria-label="Velg sone"
+            className="h-5 w-5 shrink-0 cursor-pointer rounded-full ring-2 ring-white shadow"
+            style={{ backgroundColor: zone.color }}
+          />
+        ) : (
+          <span
+            aria-hidden="true"
+            className="h-5 w-5 shrink-0 rounded-full ring-2 ring-white shadow"
+            style={{ backgroundColor: zone.color }}
+          />
+        )}
+        {editable ? (
           <input
             value={zone.name}
             onChange={(event) => onRename(event.target.value)}
@@ -387,16 +460,17 @@ function ZoneCard({
         )}
         <span className="text-xs text-slate-500 tabular-nums">
           {zone.coordinates.length} punkter · {formatArea(area)}
+          {machineCount === null ? null : ` · ${machineCount} ${machineCount === 1 ? "maskin" : "maskiner"} i sonen`}
         </span>
         <button
           type="button"
           onClick={onFocus}
-          className="inline-flex cursor-pointer items-center gap-1 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-700 shadow-sm hover:bg-slate-50"
+          className={smallButtonClass}
         >
           <IconFocus2 className="h-4 w-4" />
           Vis i kart
         </button>
-        {canEdit ? (
+        {editable ? (
           <button
             type="button"
             onClick={onRemove}
@@ -409,7 +483,8 @@ function ZoneCard({
         ) : null}
       </div>
 
-      {canEdit ? (
+      {/* The colour picker and the list of points are only there while editing. */}
+      {editable ? (
         <div className="flex flex-wrap items-center gap-2 border-b border-slate-100 px-4 py-2">
           <span className="text-xs text-slate-500">Farge</span>
           {PROJECT_ZONE_COLORS.map((color) => (
@@ -427,6 +502,7 @@ function ZoneCard({
         </div>
       ) : null}
 
+      {editable ? (
       <div className="overflow-x-auto">
         <table className="min-w-full text-sm">
           <thead className="bg-slate-50 text-left text-[11px] font-semibold uppercase tracking-wide text-slate-500">
@@ -434,7 +510,7 @@ function ZoneCard({
               <th className="px-4 py-2 w-12">#</th>
               <th className="px-3 py-2">Breddegrad (lat)</th>
               <th className="px-3 py-2">Lengdegrad (lng)</th>
-              {canEdit ? <th className="px-3 py-2 w-12" /> : null}
+              <th className="px-3 py-2 w-12" />
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-100">
@@ -446,7 +522,7 @@ function ZoneCard({
                     value={lat}
                     min={-90}
                     max={90}
-                    disabled={!canEdit}
+                    disabled={false}
                     onCommit={(value) => onVertexChange(vertexIndex, "lat", value)}
                   />
                 </td>
@@ -455,30 +531,29 @@ function ZoneCard({
                     value={lng}
                     min={-180}
                     max={180}
-                    disabled={!canEdit}
+                    disabled={false}
                     onCommit={(value) => onVertexChange(vertexIndex, "lng", value)}
                   />
                 </td>
-                {canEdit ? (
-                  <td className="px-3 py-1.5 text-right">
-                    <button
-                      type="button"
-                      onClick={() => onRemoveVertex(vertexIndex)}
-                      disabled={zone.coordinates.length <= 3}
-                      aria-label="Fjern punkt"
-                      className="cursor-pointer rounded p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700 disabled:cursor-not-allowed disabled:opacity-40"
-                    >
-                      <IconX className="h-4 w-4" />
-                    </button>
-                  </td>
-                ) : null}
+                <td className="px-3 py-1.5 text-right">
+                  <button
+                    type="button"
+                    onClick={() => onRemoveVertex(vertexIndex)}
+                    disabled={zone.coordinates.length <= 3}
+                    aria-label="Fjern punkt"
+                    className="cursor-pointer rounded p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700 disabled:cursor-not-allowed disabled:opacity-40"
+                  >
+                    <IconX className="h-4 w-4" />
+                  </button>
+                </td>
               </tr>
             ))}
           </tbody>
         </table>
       </div>
+      ) : null}
 
-      {canEdit ? (
+      {editable ? (
         <div className="px-4 py-2">
           <button
             type="button"

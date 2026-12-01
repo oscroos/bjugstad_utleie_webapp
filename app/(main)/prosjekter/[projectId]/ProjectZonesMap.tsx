@@ -13,7 +13,7 @@ import {
 } from "terra-draw";
 import { TerraDrawMapLibreGLAdapter } from "terra-draw-maplibre-gl-adapter";
 import { getMapStyleUrl, NORWAY_OVERVIEW } from "@/lib/map-style";
-import type { ProjectZone } from "@/lib/projects";
+import type { ProjectMachinePosition, ProjectZone } from "@/lib/projects";
 
 export type ZoneDrawMode = "select" | "polygon" | "rectangle";
 export type ZoneRing = Array<[number, number]>;
@@ -25,6 +25,8 @@ export type ZoneMapController = {
 
 type ProjectZonesMapProps = {
   zones: ProjectZone[];
+  /** The project's machines, shown as dots with the machine name on click. */
+  machines: ProjectMachinePosition[];
   editable: boolean;
   mode: ZoneDrawMode;
   selectedZoneId: string | null;
@@ -41,6 +43,7 @@ const FIT_PADDING = 48;
 
 export default function ProjectZonesMap({
   zones,
+  machines,
   editable,
   mode,
   selectedZoneId,
@@ -65,6 +68,11 @@ export default function ProjectZonesMap({
   const syncRef = useRef<() => void>(() => {});
 
   zonesRef.current = zones;
+  // Read by the map's ready handler, which is created once and would otherwise see stale values.
+  const editableRef = useRef(editable);
+  editableRef.current = editable;
+  const modeRef = useRef(mode);
+  modeRef.current = mode;
   callbacksRef.current = {
     onZoneDrawn,
     onZoneEdited,
@@ -149,7 +157,7 @@ export default function ProjectZonesMap({
       draw.on("ready", () => {
         readyRef.current = true;
         syncRef.current();
-        draw.setMode(editable ? "select" : "static");
+        draw.setMode(editableRef.current ? modeRef.current : "static");
       });
 
       draw.on("finish", (id, context) => {
@@ -288,6 +296,33 @@ export default function ProjectZonesMap({
     };
     syncRef.current();
   }, [zones]);
+
+  // ---- machines ----
+  // Plain markers on top of the map, independent of the drawing layers. While
+  // zones are being edited they let clicks through, so they are never in the way
+  // of drawing or dragging a point.
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map) return;
+    const markers = machines.map((machine) => {
+      const label = machine.name?.trim() || `Maskin ${machine.id}`;
+      const element = document.createElement("div");
+      element.title = label;
+      element.setAttribute("aria-label", label);
+      element.style.cssText =
+        "width:16px;height:16px;border-radius:9999px;background:#0f172a;border:2px solid #ffffff;" +
+        "box-shadow:0 0 0 1px #94a3b8,0 1px 3px rgba(15,23,42,0.4);" +
+        (editable ? "pointer-events:none;opacity:0.7;" : "cursor:pointer;");
+      const marker = new maplibregl.Marker({ element }).setLngLat([machine.lng, machine.lat]);
+      if (!editable) {
+        marker.setPopup(new maplibregl.Popup({ offset: 14, closeButton: false }).setText(label));
+      }
+      return marker.addTo(map);
+    });
+    return () => {
+      for (const marker of markers) marker.remove();
+    };
+  }, [machines, editable]);
 
   // ---- mode ----
   useEffect(() => {

@@ -9,6 +9,7 @@ import {
   listProjectCustomersForUser,
   listProjectMachines,
   listProjectsForUser,
+  type ProjectMachinePosition,
   type ProjectMachinesResult,
   type ProjectWorkspace,
 } from "@/lib/projects";
@@ -77,10 +78,11 @@ export default async function ProsjektSide({ params }: PageProps) {
     { customerId: project.customerId, projectNumber: project.projectNumber },
     role,
   );
+  // Where the project's machines are, for the site map.
+  const machinePositionsPromise = machinesPromise.then((result) => resolveMachinePositions(result.machines));
+  // With no zones to frame, the site map starts on those machines.
   const mapFallbackCenterPromise: Promise<MapCenter | null> =
-    project.zones.length === 0
-      ? machinesPromise.then((result) => resolveMapFallbackCenter(result.machines))
-      : Promise.resolve(null);
+    project.zones.length === 0 ? machinePositionsPromise.then(centerOf) : Promise.resolve(null);
 
   return (
     <ProjectWorkspaceClient
@@ -88,6 +90,7 @@ export default async function ProsjektSide({ params }: PageProps) {
       projects={projects}
       machinesPromise={machinesPromise}
       mapFallbackCenterPromise={mapFallbackCenterPromise}
+      machinePositionsPromise={machinePositionsPromise}
       viewer={{ id: userId, role }}
       canCreateProject={canCreateProject}
       canEdit={access.role === "OWNER" || access.role === "PROJECT_MANAGER"}
@@ -95,23 +98,29 @@ export default async function ProsjektSide({ params }: PageProps) {
   );
 }
 
-// With no zones to frame, start the site map on the project's active machines.
-async function resolveMapFallbackCenter(
+// Machines on the project's active rental agreements that have a known position.
+// Machines on ended agreements are left out: they are no longer on the project.
+async function resolveMachinePositions(
   machines: ProjectMachinesResult["machines"],
-): Promise<MapCenter | null> {
-  const ids = machines
-    .filter((entry) => entry.isActive && entry.machine.id)
-    .map((entry) => String(entry.machine.id));
-  if (!ids.length) return null;
-  try {
-    const positions = await getMachinePositionsByIds(ids);
-    if (!positions.length) return null;
-    return {
-      lat: positions.reduce((sum, position) => sum + position.lat, 0) / positions.length,
-      lng: positions.reduce((sum, position) => sum + position.lng, 0) / positions.length,
-    };
-  } catch (error) {
-    console.error("Failed to resolve map fallback centre", error);
-    return null;
+): Promise<ProjectMachinePosition[]> {
+  const names = new Map<string, string | null>();
+  for (const entry of machines) {
+    if (entry.isActive && entry.machine.id) names.set(String(entry.machine.id), entry.machine.name);
   }
+  if (names.size === 0) return [];
+  try {
+    const positions = await getMachinePositionsByIds([...names.keys()]);
+    return positions.map((position) => ({ ...position, name: names.get(position.id) ?? null }));
+  } catch (error) {
+    console.error("Failed to resolve machine positions for the site map", error);
+    return [];
+  }
+}
+
+function centerOf(positions: ProjectMachinePosition[]): MapCenter | null {
+  if (positions.length === 0) return null;
+  return {
+    lat: positions.reduce((sum, position) => sum + position.lat, 0) / positions.length,
+    lng: positions.reduce((sum, position) => sum + position.lng, 0) / positions.length,
+  };
 }

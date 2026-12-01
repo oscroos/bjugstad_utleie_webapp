@@ -12,8 +12,12 @@ type RouteContext = {
 // that zone ids stay stable for anything that references them later.
 export async function PUT(request: Request, { params }: RouteContext) {
   const { projectId } = await params;
-  const access = await requireProjectRole(projectId, "PROJECT_MANAGER");
+  const access = await requireProjectRole(projectId, "VIEWER");
   if (!access) return NextResponse.json({ error: "Ikke funnet" }, { status: 404 });
+  // Only the project lead, company admins, super admins and participants with edit rights.
+  if (access.role !== "OWNER" && access.role !== "PROJECT_MANAGER") {
+    return NextResponse.json({ error: "Du har ikke rettigheter til å endre anleggssoner" }, { status: 403 });
+  }
 
   let body: { zones?: unknown };
   try {

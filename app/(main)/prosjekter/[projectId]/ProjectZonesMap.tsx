@@ -110,6 +110,30 @@ export default function ProjectZonesMap({
     );
     mapRef.current = map;
 
+    // The attribution ("© MapTiler © OpenStreetMap contributors") starts folded into
+    // its (i) button; a click on the button opens it. The map library opens it as
+    // soon as the map style has loaded, so it is folded once, at that moment, and
+    // left alone afterwards.
+    //
+    // Product decision (2026-12-05). Note that the OpenStreetMap attribution
+    // guidelines ask for the text to be visible for five seconds, or until the
+    // user interacts with the map, before it is collapsed.
+    const attribution = map.getContainer().querySelector(".maplibregl-ctrl-attrib");
+    let attributionObserver: MutationObserver | null = null;
+    if (attribution) {
+      const fold = () => {
+        if (!attribution.classList.contains("maplibregl-compact-show")) return false;
+        attribution.classList.remove("maplibregl-compact-show");
+        return true;
+      };
+      if (!fold()) {
+        attributionObserver = new MutationObserver(() => {
+          if (fold()) attributionObserver?.disconnect();
+        });
+        attributionObserver.observe(attribution, { attributes: true, attributeFilter: ["class"] });
+      }
+    }
+
     // Terra Draw adds its own layers, so the style must be loaded before it starts.
     const setupDraw = () => {
       const draw = new TerraDraw({
@@ -236,6 +260,7 @@ export default function ProjectZonesMap({
     };
 
     return () => {
+      attributionObserver?.disconnect();
       controllerRef.current = null;
       readyRef.current = false;
       map.off("load", setupDraw);

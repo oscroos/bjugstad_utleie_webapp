@@ -14,6 +14,7 @@ import {
 } from "@tabler/icons-react";
 import { useDialogs } from "@/components/dialogs/ConfirmDialog";
 import { standardButtonClass } from "@/lib/buttonStyles";
+import { formatArea } from "@/lib/formatters";
 import { countPointsInRing, type LngLat } from "@/lib/geo";
 import {
   MAX_PROJECT_ZONES,
@@ -49,6 +50,9 @@ type ProjectZonesEditorProps = {
 };
 
 const NEW_ID_PREFIX = "new-";
+
+// The facts about a zone (machines inside, points, area) at the right of its row.
+const pillClass = "whitespace-nowrap rounded-full px-2.5 py-0.5 text-xs font-semibold tabular-nums ring-1";
 // One shared empty list, so the map does not redraw its markers on every render while machines load.
 const EMPTY_MACHINES: ProjectMachinePosition[] = [];
 
@@ -456,12 +460,26 @@ function ZoneCard({
             className="h-9 min-w-0 flex-1 rounded-lg border border-slate-300 px-3 text-sm font-semibold text-slate-900 focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-500/30"
           />
         ) : (
-          <span className="flex-1 text-sm font-semibold text-slate-900">{zone.name}</span>
+          <span className="text-sm font-semibold text-slate-900">{zone.name}</span>
         )}
-        <span className="text-xs text-slate-500 tabular-nums">
-          {zone.coordinates.length} punkter · {formatArea(area)}
-          {machineCount === null ? null : ` · ${machineCount} ${machineCount === 1 ? "maskin" : "maskiner"} i sonen`}
-        </span>
+        {/* Left, next to the name: how big the zone is, then how many points it has. */}
+        <div className="flex flex-wrap items-center gap-1.5">
+          <span className={`${pillClass} bg-slate-100 text-slate-600 ring-slate-200`}>{formatArea(area)}</span>
+          <span className={`${pillClass} bg-slate-100 text-slate-600 ring-slate-200`}>
+            {zone.coordinates.length} punkter
+          </span>
+        </div>
+        {/* Pushes the machine count and the buttons to the right. While editing, the name field fills the space instead. */}
+        {editable ? null : <span className="flex-1" />}
+        {machineCount === null ? null : (
+          // Blue when there are machines in the zone, so occupied zones stand out in the list.
+          <span
+            title="Maskiner med siste kjente posisjon inne i sonen"
+            className={`${pillClass} ${machineCount > 0 ? "bg-blue-50 text-blue-700 ring-blue-100" : "bg-slate-100 text-slate-600 ring-slate-200"}`}
+          >
+            {machineCount} {machineCount === 1 ? "maskin" : "maskiner"}
+          </span>
+        )}
         <button
           type="button"
           onClick={onFocus}
@@ -641,11 +659,4 @@ function polygonAreaSquareMeters(ring: ZoneRing) {
     sum += x1 * y2 - x2 * y1;
   }
   return Math.abs(sum) / 2;
-}
-
-function formatArea(squareMeters: number) {
-  if (squareMeters >= 10_000) {
-    return `${new Intl.NumberFormat("nb-NO", { maximumFractionDigits: 1 }).format(squareMeters / 1000)} daa`;
-  }
-  return `${new Intl.NumberFormat("nb-NO", { maximumFractionDigits: 0 }).format(squareMeters)} m²`;
 }

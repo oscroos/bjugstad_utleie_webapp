@@ -49,3 +49,15 @@ describe("machines inside a site zone", () => {
     expect(countPointsInRing([], site)).toBe(0);
   });
 });
+
+describe("showing an area", () => {
+  it("always uses square metres, also for large areas", async () => {
+    const { formatArea } = await import("@/lib/formatters");
+    const plain = (text: string) => text.replace(/[\u00a0\u202f]/g, " ");
+
+    expect(plain(formatArea(654.4))).toBe("654 m²");
+    expect(plain(formatArea(26_540))).toBe("26 540 m²");
+    expect(plain(formatArea(1_250_000))).toBe("1 250 000 m²");
+    expect(formatArea(null)).toBe("-");
+  });
+});

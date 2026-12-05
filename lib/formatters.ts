@@ -116,3 +116,12 @@ export function formatCustomerAddress(
   }
   return parts.length ? parts.join(", ") : fallback;
 }
+
+/**
+ * An area, always in square metres ("26 540 m²"). The app never switches to
+ * dekar (daa) or hectares for large areas.
+ */
+export function formatArea(squareMeters: number | null | undefined, fallback = "-") {
+  if (squareMeters === null || squareMeters === undefined || !Number.isFinite(squareMeters)) return fallback;
+  return `${new Intl.NumberFormat("nb-NO", { maximumFractionDigits: 0 }).format(squareMeters)} m²`;
+}

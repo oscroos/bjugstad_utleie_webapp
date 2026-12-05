@@ -1,36 +1,80 @@
 "use client";
 
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import Link from "next/link";
-import { formatDate } from "@/lib/formatters";
-import type { ActivityItem, ActivityUser } from "@/lib/activity";
-import type { AuditCategory, AuditChange } from "@/lib/audit";
-import DataTable, { type DataColumn } from "@/components/DataTable";
+import DataGrid, { type GridColumn } from "@/components/DataGrid";
+import {
+  GRID_TONES,
+  GridAvatar,
+  GridFigure,
+  GridFigures,
+  GridMuted,
+  GridPill,
+  GridSearch,
+  GridSegments,
+  GridToolbar,
+  gridLinkClass,
+  matchesSearch,
+  searchTextOf,
+  type GridTone,
+} from "@/components/DataGridParts";
 import UserAccessDialog from "@/components/dialogs/UserAccessDialog";
+import type { ActivityItem, ActivitySummary, ActivityUser } from "@/lib/activity";
+import { AUDIT_CATEGORY_LABELS, type AuditCategory, type AuditChange } from "@/lib/audit";
+import { formatDate } from "@/lib/formatters";
+
+// The Aktivitet tab (admin) in the new table design: what happened the last
+// week as key figures, a filter on the kind of event, a search field, and one
+// grid with who, what, where, and the old and new value for edits.
 
 type ActivityTableProps = {
   items: ActivityItem[];
+  /** Totals for the key figures, counted over the whole period and not only the rows in the list. */
+  summary: ActivitySummary;
 };
 
-const CATEGORY_CLASSES: Record<AuditCategory, string> = {
-  LOGIN: "border-slate-200 bg-slate-50 text-slate-700",
-  PROJECT: "border-blue-200 bg-blue-50 text-blue-800",
-  ACCESS: "border-violet-200 bg-violet-50 text-violet-800",
-  ZONES: "border-amber-200 bg-amber-50 text-amber-800",
-  MASSES: "border-teal-200 bg-teal-50 text-teal-800",
-  DOCUMENTS: "border-emerald-200 bg-emerald-50 text-emerald-800",
-  CALL_OFF: "border-cyan-200 bg-cyan-50 text-cyan-800",
-  CATALOG: "border-slate-200 bg-slate-50 text-slate-700",
-  TELEMETRY: "border-slate-200 bg-slate-50 text-slate-700",
-  OTHER: "border-slate-200 bg-slate-50 text-slate-700",
+type Row = {
+  item: ActivityItem;
+  time: number;
+  searchText: string;
 };
 
-const pillClass =
-  "inline-flex max-w-full items-center rounded-full border px-3 py-1 text-left text-xs font-semibold";
+/** The filter above the grid: everything, or one kind of event. */
+type View = "all" | AuditCategory;
+
+const CATEGORY_TONE: Record<AuditCategory, GridTone> = {
+  LOGIN: "slate",
+  PROJECT: "blue",
+  ACCESS: "violet",
+  ZONES: "amber",
+  MASSES: "sky",
+  DOCUMENTS: "emerald",
+  CALL_OFF: "sky",
+  CATALOG: "slate",
+  TELEMETRY: "slate",
+  OTHER: "slate",
+};
+
+// The order of the filter choices. Kinds that do not occur in the list are left out.
+const CATEGORY_ORDER: AuditCategory[] = [
+  "LOGIN",
+  "PROJECT",
+  "ACCESS",
+  "ZONES",
+  "MASSES",
+  "DOCUMENTS",
+  "CALL_OFF",
+  "CATALOG",
+  "TELEMETRY",
+  "OTHER",
+];
+
 const VISIBLE_CHANGES = 3;
 
-export default function ActivityTable({ items }: ActivityTableProps) {
+export default function ActivityTable({ items, summary }: ActivityTableProps) {
   const [selectedUser, setSelectedUser] = useState<ActivityUser | null>(null);
+  const [view, setView] = useState<View>("all");
+  const [search, setSearch] = useState("");
   // Rows whose full list of changes is shown. Shared by the old and new value columns.
   const [expandedIds, setExpandedIds] = useState<Set<string>>(new Set());
 
@@ -43,95 +87,131 @@ export default function ActivityTable({ items }: ActivityTableProps) {
     });
   }
 
-  const columns: DataColumn<ActivityItem>[] = [
+  const rows = useMemo<Row[]>(
+    () =>
+      items.map((item) => ({
+        item,
+        time: new Date(item.at).getTime(),
+        searchText: searchTextOf([
+          userLabel(item),
+          item.customer?.name,
+          item.project?.label,
+          item.categoryLabel,
+          item.description,
+          ...item.changes.flatMap((change) => [change.label, change.from, change.to]),
+        ]),
+      })),
+    [items],
+  );
+
+  const counts = useMemo(() => {
+    const result = new Map<View, number>([["all", rows.length]]);
+    for (const row of rows) result.set(row.item.category, (result.get(row.item.category) ?? 0) + 1);
+    return result;
+  }, [rows]);
+  const period = `Siste ${summary.days} dager`;
+
+  const segments = useMemo(
+    () => [
+      { value: "all" as View, label: "Alle", count: rows.length },
+      ...CATEGORY_ORDER.filter((category) => counts.has(category)).map((category) => ({
+        value: category as View,
+        label: AUDIT_CATEGORY_LABELS[category],
+        count: counts.get(category) ?? 0,
+      })),
+    ],
+    [counts, rows.length],
+  );
+
+  const visibleRows = useMemo(
+    () =>
+      rows.filter(
+        (row) => (view === "all" || row.item.category === view) && matchesSearch(row.searchText, search),
+      ),
+    [rows, search, view],
+  );
+
+  const columns: GridColumn<Row>[] = [
     {
       id: "at",
       header: "Tidspunkt",
-      accessor: (item) => formatDate(item.at, { multiline: true }) ?? "",
-      filterType: "date-range",
-      dateValue: (item) => item.at,
-      cell: (item) => (
-        <span className="whitespace-pre-line tabular-nums text-slate-700">
-          {formatDate(item.at, { multiline: true }) ?? "-"}
-        </span>
+      sortValue: (row) => row.time,
+      className: "whitespace-nowrap tabular-nums",
+      cell: ({ item }) => (
+        <>
+          <span className="text-slate-900">{formatDate(item.at, { showTime: false }) ?? "-"}</span>{" "}
+          <span className="text-slate-500">{formatTime(item.at)}</span>
+        </>
       ),
-      sortValue: (item) => new Date(item.at).getTime(),
-      cellClassName: "tabular-nums whitespace-pre-line",
     },
     {
       id: "user",
       header: "Bruker",
-      accessor: (item) => userLabel(item),
-      cell: (item) =>
+      sortValue: ({ item }) => userLabel(item),
+      className: "max-w-[15rem]",
+      cell: ({ item }) =>
         item.user ? (
-          <button
-            type="button"
-            onClick={() => setSelectedUser(item.user)}
-            className={`${pillClass} cursor-pointer border-blue-200 bg-blue-50 text-blue-800 transition hover:border-blue-300`}
-          >
-            <span className="truncate">{userLabel(item)}</span>
-          </button>
-        ) : (
-          <span className="text-slate-500">{userLabel(item)}</span>
-        ),
-      sortValue: (item) => userLabel(item).toLowerCase(),
-      filterValue: (item) => userLabel(item),
-    },
-    {
-      id: "customer",
-      header: "Selskap",
-      accessor: (item) => customerLabel(item),
-      cell: (item) => <span className="text-slate-700">{customerLabel(item)}</span>,
-      sortValue: (item) => customerLabel(item).toLowerCase(),
-      filterValue: (item) => customerLabel(item),
-    },
-    {
-      id: "project",
-      header: "Prosjekt",
-      accessor: (item) => item.project?.label ?? "-",
-      cell: (item) =>
-        !item.project ? (
-          <span className="text-slate-400">-</span>
-        ) : item.project.exists ? (
-          <Link
-            href={`/prosjekter/${item.project.id}`}
-            className="font-semibold text-blue-700 hover:text-blue-900 hover:underline"
-          >
-            {item.project.label}
-          </Link>
-        ) : (
-          <span className="text-slate-700">
-            {item.project.label} <span className="text-xs text-slate-500">(slettet)</span>
+          <span className="flex items-center gap-2.5">
+            <GridAvatar name={item.user.name} seed={item.user.id} />
+            <button type="button" onClick={() => setSelectedUser(item.user)} className={gridLinkClass}>
+              {userLabel(item)}
+            </button>
           </span>
+        ) : (
+          // "System" for events without a person behind them, "Slettet bruker" when the person is gone.
+          <GridMuted>{userLabel(item)}</GridMuted>
         ),
-      sortValue: (item) => (item.project?.label ?? "").toLowerCase(),
-      filterValue: (item) => item.project?.label ?? "-",
     },
     {
       id: "category",
       header: "Type",
-      accessor: (item) => item.categoryLabel,
-      cell: (item) => (
-        <span className={`${pillClass} whitespace-nowrap ${CATEGORY_CLASSES[item.category]}`}>
-          {item.categoryLabel}
-        </span>
-      ),
-      sortValue: (item) => item.categoryLabel,
-      filterValue: (item) => item.categoryLabel,
+      sortValue: ({ item }) => item.categoryLabel,
+      cell: ({ item }) => <GridPill tone={CATEGORY_TONE[item.category]}>{item.categoryLabel}</GridPill>,
     },
     {
       id: "description",
       header: "Hendelse",
-      accessor: (item) => item.description,
-      cell: (item) => <span className="text-slate-900">{item.description}</span>,
-      sortValue: (item) => item.description,
-      filterValue: (item) => item.description,
+      sortValue: ({ item }) => item.description,
+      className: "min-w-[12rem] text-slate-900",
+      cell: ({ item }) => item.description,
+    },
+    {
+      id: "project",
+      header: "Prosjekt",
+      sortValue: ({ item }) => item.project?.label ?? null,
+      className: "max-w-[14rem]",
+      cell: ({ item }) =>
+        !item.project ? (
+          <GridMuted>-</GridMuted>
+        ) : item.project.exists ? (
+          <Link href={`/prosjekter/${item.project.id}`} title={item.project.label} className={`${gridLinkClass} block`}>
+            {item.project.label}
+          </Link>
+        ) : (
+          <span className="block truncate text-slate-500" title={`${item.project.label} (slettet)`}>
+            {item.project.label} <span className="text-xs">(slettet)</span>
+          </span>
+        ),
+    },
+    {
+      id: "customer",
+      header: "Selskap",
+      sortValue: ({ item }) => (item.customer ? customerLabel(item) : null),
+      className: "max-w-[14rem]",
+      cell: ({ item }) =>
+        item.customer ? (
+          <span className="block truncate" title={customerLabel(item)}>
+            {customerLabel(item)}
+          </span>
+        ) : (
+          <GridMuted>-</GridMuted>
+        ),
     },
     {
       id: "oldValue",
       header: "Gammel verdi",
-      accessor: (item) => item.changes.map((change) => change.from ?? "").join(" "),
-      cell: (item) => (
+      className: "min-w-[11rem]",
+      cell: ({ item }) => (
         <ChangeValues
           changes={item.changes}
           side="from"
@@ -139,34 +219,66 @@ export default function ActivityTable({ items }: ActivityTableProps) {
           onToggle={() => toggleExpanded(item.id)}
         />
       ),
-      plain: true,
-      cellClassName: "min-w-[12rem]",
     },
     {
       id: "newValue",
       header: "Ny verdi",
-      accessor: (item) => item.changes.map((change) => change.to ?? "").join(" "),
-      cell: (item) => <ChangeValues changes={item.changes} side="to" expanded={expandedIds.has(item.id)} />,
-      plain: true,
-      cellClassName: "min-w-[12rem]",
+      className: "min-w-[11rem]",
+      cell: ({ item }) => <ChangeValues changes={item.changes} side="to" expanded={expandedIds.has(item.id)} />,
     },
   ];
 
   return (
-    <>
-      <DataTable
-        data={items}
+    <div className="space-y-4">
+      <GridFigures>
+        <GridFigure
+          label="Hendelser"
+          value={summary.logins + summary.edits}
+          detail={`${period}. ${rows.length} nyeste vises i listen.`}
+          tone="blue"
+          active={view === "all"}
+          onClick={() => setView("all")}
+        />
+        <GridFigure
+          label="Innlogginger"
+          value={summary.logins}
+          detail={period}
+          tone="slate"
+          active={view === "LOGIN"}
+          onClick={counts.has("LOGIN") ? () => setView("LOGIN") : undefined}
+        />
+        <GridFigure label="Endringer" value={summary.edits} detail={`${period}, alt utenom innlogging`} tone="emerald" />
+        <GridFigure label="Aktive brukere" value={summary.activeUsers} detail={period} tone="violet" />
+      </GridFigures>
+
+      <DataGrid
+        rows={visibleRows}
         columns={columns}
-        getRowId={(item) => item.id}
+        getRowId={(row) => row.item.id}
         defaultSort={{ columnId: "at", direction: "desc" }}
-        emptyMessage="Ingen aktivitet funnet."
+        rowAccent={(row) => GRID_TONES[CATEGORY_TONE[row.item.category]].accent}
+        resetPageKey={`${view}|${search}`}
+        rowNoun="hendelser"
+        emptyMessage={search.trim() ? "Ingen hendelser passer med søket." : "Ingen aktivitet funnet."}
+        toolbar={
+          <GridToolbar>
+            <GridSegments label="Filtrer på type hendelse" value={view} onChange={setView} options={segments} />
+            <GridSearch
+              value={search}
+              onChange={setSearch}
+              placeholder="Søk på bruker, prosjekt, hendelse, verdi..."
+              label="Søk i aktivitet"
+            />
+          </GridToolbar>
+        }
       />
+
       <UserAccessDialog
         userId={selectedUser?.id ?? null}
         initialUser={selectedUser ?? undefined}
         onClose={() => setSelectedUser(null)}
       />
-    </>
+    </div>
   );
 }
 
@@ -186,27 +298,27 @@ function ChangeValues({
   /** Only the old value column gets the "show more" button. */
   onToggle?: () => void;
 }) {
-  if (changes.length === 0) return <span className="text-slate-400">-</span>;
+  if (changes.length === 0) return <GridMuted>-</GridMuted>;
 
   const visible = expanded ? changes : changes.slice(0, VISIBLE_CHANGES);
   const hidden = changes.length - visible.length;
 
   return (
-    <div className="space-y-1.5 text-xs">
+    <div className="space-y-1 py-1 text-xs">
       {visible.map((change, index) => {
         const value = change[side];
         return (
-          <div key={`${change.label}-${index}`} className="h-10">
-            <div className="h-4 max-w-[16rem] truncate text-[11px] font-medium text-slate-500" title={change.label}>
+          <div key={`${change.label}-${index}`} className="h-9">
+            <div className="h-4 max-w-[15rem] truncate text-[11px] font-medium text-slate-500" title={change.label}>
               {change.label}
             </div>
-            <div className="flex h-6 items-center">
+            <div className="flex h-5 items-center">
               {value === null ? (
                 <span className="italic text-slate-400">tom</span>
               ) : (
                 <span
                   title={value}
-                  className={`max-w-[16rem] truncate rounded px-1.5 py-0.5 font-medium ${
+                  className={`max-w-[15rem] truncate rounded px-1.5 font-medium ${
                     side === "from" ? "bg-slate-100 text-slate-700" : "bg-emerald-50 text-emerald-800"
                   }`}
                 >
@@ -228,6 +340,13 @@ function ChangeValues({
       ) : null}
     </div>
   );
+}
+
+function formatTime(value: string) {
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return "";
+  const pad = (part: number) => String(part).padStart(2, "0");
+  return `${pad(date.getHours())}:${pad(date.getMinutes())}`;
 }
 
 function userLabel(item: ActivityItem) {

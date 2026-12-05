@@ -36,8 +36,20 @@ export type ActivityItem = {
   changes: AuditChange[];
 };
 
+/** Totals for the key figures above the list, counted over the whole period. */
+export type ActivitySummary = {
+  /** The period the totals cover, in days back from now. */
+  days: number;
+  logins: number;
+  /** Everything in the activity log except logins: edits, access changes, folders... */
+  edits: number;
+  /** Users with at least one login or logged action in the period. */
+  activeUsers: number;
+};
+
 export type ActivityResult = {
   items: ActivityItem[];
+  summary: ActivitySummary;
   error: AppError | null;
 };
 
@@ -66,6 +78,8 @@ type Lookups = {
 
 const AUDIT_LIMIT = 500;
 const LOGIN_LIMIT = 200;
+const SUMMARY_DAYS = 30;
+const EMPTY_SUMMARY: ActivitySummary = { days: SUMMARY_DAYS, logins: 0, edits: 0, activeUsers: 0 };
 const USER_SELECT = { id: true, name: true, phone: true, email: true, role: true } as const;
 
 const LEGACY_USER_KEYS = ["participantUserId", "leadUserId"] as const;
@@ -144,8 +158,10 @@ export function toLoginActivity(row: LoginRow): ActivityItem {
 }
 
 export async function loadActivityForAdmin(): Promise<ActivityResult> {
+  const since = new Date(Date.now() - SUMMARY_DAYS * 24 * 60 * 60 * 1000);
+
   try {
-    const [auditRows, loginRows] = await Promise.all([
+    const [auditRows, loginRows, loginCount, editCount, loginUsers, editUsers] = await Promise.all([
       prisma.auditLog.findMany({
         orderBy: { createdAt: "desc" },
         take: AUDIT_LIMIT,
@@ -163,6 +179,18 @@ export async function loadActivityForAdmin(): Promise<ActivityResult> {
         orderBy: { loggedAt: "desc" },
         take: LOGIN_LIMIT,
         select: { id: true, provider: true, loggedAt: true, user: { select: USER_SELECT } },
+      }),
+      prisma.userLoginEvent.count({ where: { loggedAt: { gte: since } } }),
+      prisma.auditLog.count({ where: { createdAt: { gte: since } } }),
+      prisma.userLoginEvent.findMany({
+        where: { loggedAt: { gte: since } },
+        distinct: ["userId"],
+        select: { userId: true },
+      }),
+      prisma.auditLog.findMany({
+        where: { createdAt: { gte: since }, userId: { not: null } },
+        distinct: ["userId"],
+        select: { userId: true },
       }),
     ]);
 
@@ -205,10 +233,18 @@ export async function loadActivityForAdmin(): Promise<ActivityResult> {
       ...loginRows.map(toLoginActivity),
     ].sort((a, b) => b.at.localeCompare(a.at));
 
-    return { items, error: null };
+    const summary: ActivitySummary = {
+      days: SUMMARY_DAYS,
+      logins: loginCount,
+      edits: editCount,
+      activeUsers: new Set([...loginUsers, ...editUsers].map((entry) => entry.userId)).size,
+    };
+
+    return { items, summary, error: null };
   } catch (error) {
     return {
       items: [],
+      summary: EMPTY_SUMMARY,
       error: normalizeError(error, {
         title: "Kunne ikke hente aktivitet",
         message:

@@ -1,22 +1,11 @@
 import { Suspense } from "react";
 import { auth } from "@/lib/auth";
 import { redirect } from "next/navigation";
-import CustomersTable from "./CustomersTable";
+import CustomersTable, { type Customer, type CustomerUsage } from "./CustomersTable";
 import ErrorPanel from "@/components/ErrorPanel";
+import { loadAgreementsForUser } from "@/lib/agreements";
 import { normalizeError, type AppError } from "@/lib/errors";
-
-type Customer = {
-  customerId: number;
-  name?: string;
-  email?: string;
-  address?: string;
-  postalCode?: string;
-  city?: string;
-  contact?: string;
-  telephoneNumber?: string;
-  organizationNumber?: string;
-  customerNumber?: number;
-};
+import { prisma } from "@/lib/prisma";
 
 export default async function KunderPage() {
   const session = await auth();
@@ -33,7 +22,7 @@ export default async function KunderPage() {
         <section className="rounded-2xl border border-slate-200 bg-white p-10 text-center shadow-sm">
           <h1 className="text-2xl font-semibold text-slate-900">Begrenset tilgang</h1>
           <p className="mt-3 text-slate-600">
-            Du trenger administratorrettigheter for a se kundelisten.
+            Du trenger administratorrettigheter for å se kundelisten.
           </p>
         </section>
       </main>
@@ -52,14 +41,15 @@ export default async function KunderPage() {
       </header>
 
       <Suspense fallback={<CustomersSectionLoading />}>
-        <CustomersSection />
+        <CustomersSection userId={session.user.id} role={session.user.role} />
       </Suspense>
     </main>
   );
 }
 
-async function CustomersSection() {
-  const { customers, error } = await loadCustomers();
+async function CustomersSection({ userId, role }: { userId: string; role?: string | null }) {
+  // The customer list and the usage figures are fetched side by side.
+  const [{ customers, error }, usage] = await Promise.all([loadCustomers(), loadCustomerUsage(userId, role)]);
 
   if (error) {
     return (
@@ -73,11 +63,7 @@ async function CustomersSection() {
     );
   }
 
-  return (
-    <section className="rounded-2xl border border-slate-200 bg-white shadow-sm">
-      <CustomersTable customers={customers} />
-    </section>
-  );
+  return <CustomersTable customers={customers} usage={usage} />;
 }
 
 function CustomersSectionLoading() {
@@ -96,6 +82,41 @@ function CustomersSectionLoading() {
       </div>
     </section>
   );
+}
+
+/**
+ * Per customer: how many portal users have access, and how many rental agreements
+ * run today. These are extras; if one of them cannot be fetched the customer list
+ * is still shown, without that figure.
+ */
+async function loadCustomerUsage(userId: string, role?: string | null): Promise<CustomerUsage> {
+  const [accesses, agreements] = await Promise.all([
+    prisma.userCustomerAccess
+      .groupBy({ by: ["customerId"], _count: { _all: true } })
+      .catch((error: unknown) => {
+        console.error("Failed to count portal users per customer", error);
+        return [];
+      }),
+    loadAgreementsForUser(userId, role),
+  ]);
+
+  const portalUsers: Record<number, number> = {};
+  for (const entry of accesses) portalUsers[entry.customerId] = entry._count._all;
+
+  let runningAgreements: Record<number, number> | null = null;
+  if (!agreements.error) {
+    runningAgreements = {};
+    const now = Date.now();
+    for (const agreement of agreements.active) {
+      // "Active" from the register includes agreements that have not started yet; those do not run today.
+      const start = agreement.startDate ? new Date(agreement.startDate).getTime() : null;
+      if (start !== null && !Number.isNaN(start) && start > now) continue;
+      if (typeof agreement.customerId !== "number") continue;
+      runningAgreements[agreement.customerId] = (runningAgreements[agreement.customerId] ?? 0) + 1;
+    }
+  }
+
+  return { portalUsers, runningAgreements };
 }
 
 async function loadCustomers(): Promise<{ customers: Customer[]; error: AppError | null }> {

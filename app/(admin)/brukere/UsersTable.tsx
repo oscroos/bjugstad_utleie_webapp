@@ -1,15 +1,39 @@
 "use client";
 
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
-import DataTable, { type DataColumn } from "@/components/DataTable";
+import DataGrid, { type GridColumn } from "@/components/DataGrid";
+import {
+  GRID_TONES,
+  GridAvatar,
+  GridBars,
+  GridChip,
+  GridCount,
+  GridFigure,
+  GridFigures,
+  GridMore,
+  GridMuted,
+  GridPill,
+  GridSearch,
+  GridSegments,
+  GridToolbar,
+  matchesSearch,
+  searchTextOf,
+  type GridTone,
+} from "@/components/DataGridParts";
 import CustomerAccessDialog, {
   type AccessDialogState,
   type CustomerAccessEntry,
 } from "@/components/dialogs/CustomerAccessDialog";
 import UserAccessDialog from "@/components/dialogs/UserAccessDialog";
 import { fetchCustomerDetails } from "@/lib/api/customers";
+import { formatDayCount } from "@/lib/agreement-status";
 import { formatPhone, formatDate } from "@/lib/formatters";
+import { ACTIVITY_WEEKS, type UserActivity } from "@/lib/user-activity";
+
+// The Brukere tab (admin) in the new table design: key figures, a filter on what
+// kind of user it is, a search field, and one dense grid. A click on a row opens
+// the user; a click on a company chip opens that company.
 
 type UserRow = {
   id: string;
@@ -39,56 +63,119 @@ type UserAccess = {
 type UsersTableProps = {
   users: UserRow[];
   currentUserId?: string | null;
+  /** Last activity and weekly activity level per user id. Users without any are missing. */
+  activity: Record<string, UserActivity>;
 };
 
-export default function UsersTable({ users, currentUserId }: UsersTableProps) {
-  const [dialogState, setDialogState] = useState<AccessDialogState>({
-    open: false,
-    loading: false,
-    error: null,
-    customerId: null,
-    customerName: "",
-    customer: null,
-    accesses: [],
-  });
-  const [selectedUserId, setSelectedUserId] = useState<string | null>(null);
+/** What a user can reach: everything (admin), some companies, or nothing yet. */
+type AccessStatus = "ADMIN" | "HAS_ACCESS" | "NO_ACCESS";
+
+type Row = {
+  user: UserRow;
+  status: AccessStatus;
+  accesses: UserAccess[];
+  /** Time of the latest login or logged action. Null if the user has never been active. */
+  lastActiveAt: number | null;
+  /** Events per week for the last weeks, oldest first. */
+  weeks: number[];
+  searchText: string;
+};
+
+type View = "all" | "admins" | "customers" | "noAccess" | "noTerms";
+
+const STATUS_TONE: Record<AccessStatus, GridTone> = {
+  ADMIN: "violet",
+  HAS_ACCESS: "emerald",
+  NO_ACCESS: "amber",
+};
+
+const VIEW_MATCH: Record<View, (row: Row) => boolean> = {
+  all: () => true,
+  admins: (row) => row.status === "ADMIN",
+  customers: (row) => row.status !== "ADMIN",
+  noAccess: (row) => row.status === "NO_ACCESS",
+  noTerms: (row) => !row.user.acceptedTerms,
+};
+
+const VIEW_LABELS: Array<{ value: View; label: string }> = [
+  { value: "all", label: "Alle" },
+  { value: "admins", label: "Administratorer" },
+  { value: "customers", label: "Kunder" },
+  { value: "noAccess", label: "Uten tilgang" },
+  { value: "noTerms", label: "Ikke godtatt vilkår" },
+];
+
+const CLOSED_DIALOG: AccessDialogState = {
+  open: false,
+  loading: false,
+  error: null,
+  customerId: null,
+  customerName: "",
+  customer: null,
+  accesses: [],
+};
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+const NO_ACTIVITY: number[] = new Array<number>(ACTIVITY_WEEKS).fill(0);
+
+export default function UsersTable({ users, currentUserId, activity }: UsersTableProps) {
+  const [dialogState, setDialogState] = useState<AccessDialogState>(CLOSED_DIALOG);
   const [selectedUser, setSelectedUser] = useState<UserRow | null>(null);
+  const [view, setView] = useState<View>("all");
+  const [search, setSearch] = useState("");
   const router = useRouter();
 
-  function resetDialog() {
-    setDialogState({
-      open: false,
-      loading: false,
-      error: null,
-      customerId: null,
-      customerName: "",
-      customer: null,
-      accesses: [],
-    });
-  }
+  const rows = useMemo<Row[]>(
+    () =>
+      users.map((user) => {
+        const accesses = user.accesses ?? [];
+        const lastAt = activity[user.id]?.lastAt;
+        return {
+          user,
+          accesses,
+          lastActiveAt: lastAt ? new Date(lastAt).getTime() : null,
+          weeks: activity[user.id]?.weeks ?? NO_ACTIVITY,
+          status: user.role === "super_admin" ? "ADMIN" : accesses.length > 0 ? "HAS_ACCESS" : "NO_ACCESS",
+          searchText: searchTextOf([
+            user.name,
+            user.phone,
+            formatPhone(user.phone),
+            user.email,
+            user.id,
+            ...accesses.map((access) => access.customer?.name),
+          ]),
+        };
+      }),
+    [activity, users],
+  );
 
-  function openUserDialog(user: UserRow) {
-    setSelectedUserId(user.id);
-    setSelectedUser(user);
-  }
+  // One scale for all rows, so a tall bar means the same for every user.
+  const busiestWeek = useMemo(() => Math.max(1, ...rows.flatMap((row) => row.weeks)), [rows]);
 
-  function closeUserDialog() {
-    setSelectedUserId(null);
-    setSelectedUser(null);
-  }
+  const counts = useMemo(
+    () =>
+      Object.fromEntries(VIEW_LABELS.map(({ value }) => [value, rows.filter(VIEW_MATCH[value]).length])) as Record<
+        View,
+        number
+      >,
+    [rows],
+  );
 
-  async function handleAccessClick(access: UserAccess) {
+  const visibleRows = useMemo(
+    () => rows.filter((row) => VIEW_MATCH[view](row) && matchesSearch(row.searchText, search)),
+    [rows, search, view],
+  );
+
+  async function openCustomer(access: UserAccess) {
     const customerId = access.customerId;
     if (!customerId) return;
 
     setDialogState({
+      ...CLOSED_DIALOG,
       open: true,
       loading: true,
-      error: null,
       customerId,
       customerName: access.customer?.name?.trim() || "Kunde",
-      customer: null,
-      accesses: [],
     });
 
     try {
@@ -96,264 +183,243 @@ export default function UsersTable({ users, currentUserId }: UsersTableProps) {
         fetchCustomerDetails(customerId),
         fetchCustomerAccesses(customerId),
       ]);
-
-      setDialogState((prev) => ({
-        ...prev,
-        loading: false,
-        customer,
-        accesses,
-      }));
+      setDialogState((prev) => ({ ...prev, loading: false, customer, accesses }));
     } catch (error) {
       const message = error instanceof Error ? error.message : "Kunne ikke hente data";
-      setDialogState((prev) => ({
-        ...prev,
-        loading: false,
-        error: message,
-      }));
+      setDialogState((prev) => ({ ...prev, loading: false, error: message }));
     }
   }
 
-  async function fetchCustomerAccesses(customerId: number): Promise<CustomerAccessEntry[]> {
-    const response = await fetch(`/api/customers/${customerId}/accesses`, { cache: "no-store" });
-    const payload = (await response.json().catch(() => ({}))) as { accesses?: CustomerAccessEntry[]; error?: string };
-    if (!response.ok) {
-      throw new Error(payload.error ?? "Kunne ikke hente tilganger");
-    }
-    return payload.accesses ?? [];
-  }
-
-  const columns: DataColumn<UserRow>[] = [
+  const columns: GridColumn<Row>[] = [
     {
       id: "name",
       header: "Navn",
-      accessor: (user) => user.name ?? "",
-      cell: (user) => {
-        const isCurrentUser = user.id === currentUserId;
-        return (
-          <div>
-            <div className="flex items-center gap-2">
-              <span className="font-medium text-slate-900">{user.name ?? "-"}</span>
-              {isCurrentUser && (
-                <span
-                  className="inline-flex items-center rounded-full border border-blue-200 bg-blue-100 px-2 py-0.5 text-[11px] font-semibold uppercase tracking-wide text-blue-800"
-                  title="Dette er din bruker"
-                >
-                  Deg
-                </span>
-              )}
-            </div>
-            <div className="text-xs text-slate-500">{user.id}</div>
-          </div>
-        );
-      },
-      sortValue: (user) => (user.name ?? "").toLowerCase(),
-      filterValue: (user) => (user.name ? user.name.trim() : "-"),
+      sortValue: (row) => row.user.name ?? null,
+      className: "max-w-[18rem]",
+      cell: ({ user }) => (
+        <span className="flex items-center gap-2.5" title={`Bruker-ID: ${user.id}`}>
+          <GridAvatar name={user.name} seed={user.id} />
+          <span className="truncate font-medium text-slate-900">{user.name ?? "-"}</span>
+          {user.id === currentUserId ? (
+            <span className="rounded bg-blue-600 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-white">
+              Deg
+            </span>
+          ) : null}
+        </span>
+      ),
     },
     {
       id: "role",
       header: "Rolle",
-      accessor: (user) => formatRole(user.role),
-      cell: (user) => <span className="text-slate-700">{formatRole(user.role)}</span>,
-      sortValue: (user) => formatRole(user.role),
-      filterValue: (user) => formatRole(user.role),
+      sortValue: (row) => formatRole(row.user.role),
+      cell: (row) => (
+        <GridPill tone={row.status === "ADMIN" ? "violet" : "slate"}>{formatRole(row.user.role)}</GridPill>
+      ),
     },
     {
       id: "phone",
       header: "Telefon",
-      accessor: (user) => formatPhone(user.phone),
-      cell: (user) => <span className="whitespace-nowrap text-slate-700">{formatPhone(user.phone)}</span>,
-      sortValue: (user) => formatPhone(user.phone),
-      filterValue: (user) => formatPhone(user.phone),
-      cellClassName: "min-w-[11rem] whitespace-nowrap",
+      sortValue: (row) => row.user.phone ?? null,
+      className: "whitespace-nowrap tabular-nums",
+      cell: (row) => (row.user.phone ? formatPhone(row.user.phone) : <GridMuted>-</GridMuted>),
     },
     {
       id: "email",
       header: "E-post",
-      accessor: (user) => user.email ?? "-",
-      cell: (user) => <span className="text-slate-700">{user.email ?? "-"}</span>,
-      filterValue: (user) => user.email ?? "-",
-      sortValue: (user) => (user.email ?? "").toLowerCase(),
-    },
-    {
-      id: "address",
-      header: "Adresse",
-      accessor: (user) => formatAddress(user)?.join(", ") ?? "-",
-      cell: (user) => {
-        const addressLines = formatAddress(user);
-        return addressLines ? (
-          <div className="whitespace-nowrap text-slate-700">
-            {addressLines.map((line, index) => (
-              <div key={`${user.id}-address-${index}`}>{line}</div>
-            ))}
-          </div>
+      sortValue: (row) => row.user.email ?? null,
+      className: "max-w-[16rem]",
+      cell: (row) =>
+        row.user.email ? (
+          <span className="block truncate" title={row.user.email}>
+            {row.user.email}
+          </span>
         ) : (
-          <span className="text-slate-400">-</span>
-        );
-      },
-      filterValue: (user) => formatAddress(user)?.join(", ") ?? "-",
-      sortValue: (user) => formatAddress(user)?.join(", ") ?? "",
-      cellClassName: "min-w-[11rem] whitespace-nowrap",
+          <GridMuted>-</GridMuted>
+        ),
     },
     {
       id: "customers",
       header: "Kundetilganger",
-      accessor: (user) => getAccessLabels(user).length,
-      cell: (user) => {
-        if (user.role === "super_admin") {
-          return (
-            <div className="flex flex-wrap gap-2">
-              <button
-                type="button"
-                className="inline-flex items-center gap-2 rounded-full border border-green-200 bg-green-100 px-3 py-1 text-xs font-semibold text-green-800"
-              >
-                Full tilgang
-              </button>
-            </div>
-          );
-        }
-
-        const accesses = user.accesses ?? [];
-        if (!accesses.length) {
-          return <span className="text-slate-400">Ingen tilganger</span>;
-        }
+      // Admins first or last as a group; otherwise by how many companies the user can reach.
+      sortValue: (row) => (row.status === "ADMIN" ? Number.MAX_SAFE_INTEGER : row.accesses.length),
+      className: "min-w-[14rem]",
+      cell: (row) => {
+        if (row.status === "ADMIN") return <GridPill tone="emerald">Full tilgang</GridPill>;
+        if (row.accesses.length === 0) return <GridPill tone="amber">Ingen tilgang</GridPill>;
+        const shown = row.accesses.slice(0, 2);
         return (
-          <div className="flex flex-wrap gap-2">
-            {accesses.map((access) => {
-              const label = formatAccessLabel(access);
-              return (
-                <button
-                  key={`${user.id}-${access.customerId}`}
-                  type="button"
-                  onClick={(event) => {
-                    event.stopPropagation();
-                    handleAccessClick(access);
-                  }}
-                  className="group flex cursor-pointer items-center gap-1 rounded-full border border-blue-200 bg-blue-50 px-3 py-1 text-xs font-medium text-blue-800 transition hover:border-blue-300"
-                  >
-                  <span className="font-semibold">{label}</span>
-                </button>
-              );
-            })}
+          <div className="flex items-center gap-1.5">
+            <GridCount value={row.accesses.length} />
+            {shown.map((access) => (
+              <GridChip
+                key={`${row.user.id}-${access.customerId}`}
+                label={access.customer?.name?.trim() || "Ukjent kunde"}
+                onClick={() => void openCustomer(access)}
+              />
+            ))}
+            {row.accesses.length > shown.length ? (
+              <GridMore
+                count={row.accesses.length - shown.length}
+                title="Se alle tilgangene til brukeren"
+                onClick={() => setSelectedUser(row.user)}
+              />
+            ) : null}
           </div>
         );
       },
-      filterValue: (user) => getAccessLabels(user),
-      sortValue: (user) => getAccessLabels(user).sort().join(", "),
-      cellClassName: "min-w-[14rem]",
-    },
-    {
-      id: "created",
-      header: "Bruker opprettet",
-      accessor: (user) => formatDate(user.createdAt, { multiline: true }) ?? "",
-      filterType: "date-range",
-      dateValue: (user) => user.createdAt,
-      cell: (user) => (
-        <span className="whitespace-pre-line tabular-nums text-slate-700">
-          {formatDate(user.createdAt, { multiline: true }) ?? "-"}
-        </span>
-      ),
-      sortValue: (user) => toTimestamp(user.createdAt),
-      filterValue: (user) => formatDate(user.createdAt, { multiline: true }) ?? "-",
-      cellClassName: "tabular-nums whitespace-pre-line",
-    },
-    {
-      id: "updated",
-      header: "Bruker oppdatert",
-      accessor: (user) => formatDate(user.updatedAt, { multiline: true }) ?? "",
-      filterType: "date-range",
-      dateValue: (user) => user.updatedAt,
-      cell: (user) => (
-        <span className="whitespace-pre-line tabular-nums text-slate-700">
-          {formatDate(user.updatedAt, { multiline: true }) ?? "-"}
-        </span>
-      ),
-      sortValue: (user) => toTimestamp(user.updatedAt),
-      filterValue: (user) => formatDate(user.updatedAt, { multiline: true }) ?? "-",
-      cellClassName: "tabular-nums whitespace-pre-line",
     },
     {
       id: "terms",
-      header: "Vilkår akseptert?",
-      accessor: (user) => (user.acceptedTerms ? "Ja" : "Nei"),
-      cell: (user) => (
-        <span
-          className={`inline-flex items-center rounded-full px-2 py-0.5 text-xs font-semibold ${user.acceptedTerms
-            ? "bg-green-100 text-green-800"
-            : "bg-red-100 text-red-800"
-            }`}
-        >
-          {user.acceptedTerms ? "Ja" : "Nei"}
-        </span>
-      ),
-      sortValue: (user) => (user.acceptedTerms ? 1 : 0),
-      filterValue: (user) => (user.acceptedTerms ? "Ja" : "Nei"),
+      header: "Vilkår",
+      sortValue: (row) => (row.user.acceptedTerms ? toTime(row.user.acceptedTermsAt) ?? 1 : 0),
+      className: "whitespace-nowrap",
+      cell: ({ user }) =>
+        user.acceptedTerms ? (
+          <span className="inline-flex items-center gap-2">
+            <GridPill tone="emerald">Godtatt</GridPill>
+            <span className="text-xs tabular-nums text-slate-500">
+              {formatDate(user.acceptedTermsAt, { showTime: false }) ?? ""}
+            </span>
+          </span>
+        ) : (
+          <GridPill tone="amber">Ikke godtatt</GridPill>
+        ),
     },
     {
-      id: "acceptedAt",
-      header: "Vilkår\nakseptert dato",
-      headerClassName: "min-w-[14rem] whitespace-pre-line leading-tight",
-      accessor: (user) => formatDate(user.acceptedTermsAt, { multiline: true }) ?? "",
-      filterType: "date-range",
-      dateValue: (user) => user.acceptedTermsAt,
-      cell: (user) => (
-        <span className="whitespace-pre-line tabular-nums text-slate-700">
-          {formatDate(user.acceptedTermsAt, { multiline: true }) ?? "-"}
-        </span>
-      ),
-      sortValue: (user) => toTimestamp(user.acceptedTermsAt),
-      filterValue: (user) => formatDate(user.acceptedTermsAt, { multiline: true }) ?? "-",
-      cellClassName: "min-w-[14rem] tabular-nums whitespace-pre-line",
+      id: "created",
+      header: "Opprettet",
+      align: "right",
+      sortValue: (row) => toTime(row.user.createdAt),
+      className: "whitespace-nowrap",
+      cell: (row) => formatDate(row.user.createdAt, { showTime: false }) ?? <GridMuted>-</GridMuted>,
+    },
+    {
+      id: "activity",
+      header: "Siste aktivitet",
+      sortValue: (row) => row.lastActiveAt,
+      className: "whitespace-nowrap",
+      cell: (row) => <LastActivity lastActiveAt={row.lastActiveAt} weeks={row.weeks} max={busiestWeek} />,
     },
   ];
 
   return (
-    <>
-      <DataTable
-        data={users}
+    <div className="space-y-4">
+      <GridFigures>
+        <GridFigure
+          label="Brukere"
+          value={counts.all}
+          detail={`${counts.customers} kunder, ${counts.admins} administratorer`}
+          tone="blue"
+          active={view === "all"}
+          onClick={() => setView("all")}
+        />
+        <GridFigure
+          label="Administratorer"
+          value={counts.admins}
+          detail="Tilgang til alle kunder"
+          tone="violet"
+          active={view === "admins"}
+          onClick={() => setView("admins")}
+        />
+        <GridFigure
+          label="Uten kundetilgang"
+          value={counts.noAccess}
+          detail="Kan logge inn, men ser ingenting"
+          tone="amber"
+          active={view === "noAccess"}
+          onClick={() => setView("noAccess")}
+        />
+        <GridFigure
+          label="Ikke godtatt vilkår"
+          value={counts.noTerms}
+          detail="Har ikke fullført første innlogging"
+          tone="sky"
+          active={view === "noTerms"}
+          onClick={() => setView("noTerms")}
+        />
+      </GridFigures>
+
+      <DataGrid
+        rows={visibleRows}
         columns={columns}
-        getRowId={(user) => user.id}
-        getRowClassName={(user) =>
-          user.id === currentUserId
-            ? "bg-blue-50/70 shadow-[inset_3px_0_0_0_var(--color-blue-500)] hover:bg-blue-50"
-            : undefined
+        getRowId={(row) => row.user.id}
+        defaultSort={{ columnId: "created", direction: "desc" }}
+        rowAccent={(row) => GRID_TONES[STATUS_TONE[row.status]].accent}
+        rowClassName={(row) => (row.user.id === currentUserId ? "bg-blue-50/60" : undefined)}
+        onRowClick={(row) => setSelectedUser(row.user)}
+        resetPageKey={`${view}|${search}`}
+        rowNoun="brukere"
+        emptyMessage={search.trim() ? "Ingen brukere passer med søket." : "Ingen brukere i dette utvalget."}
+        toolbar={
+          <GridToolbar>
+            <GridSegments
+              label="Filtrer brukere"
+              value={view}
+              onChange={setView}
+              options={VIEW_LABELS.map((entry) => ({ ...entry, count: counts[entry.value] }))}
+            />
+            <GridSearch
+              value={search}
+              onChange={setSearch}
+              placeholder="Søk på navn, telefon, e-post, kunde..."
+              label="Søk i brukere"
+            />
+          </GridToolbar>
         }
-        emptyMessage="Ingen brukere funnet."
-        onRowClick={openUserDialog}
       />
 
-      <CustomerAccessDialog state={dialogState} onClose={resetDialog} />
+      <CustomerAccessDialog state={dialogState} onClose={() => setDialogState(CLOSED_DIALOG)} />
       <UserAccessDialog
-        userId={selectedUserId}
+        userId={selectedUser?.id ?? null}
         initialUser={selectedUser}
-        onClose={closeUserDialog}
+        onClose={() => setSelectedUser(null)}
         onChanged={() => router.refresh()}
       />
-    </>
+    </div>
   );
 }
 
-function formatAddress(user: Pick<UserRow, "address_street" | "address_postal_code" | "address_region">) {
-  const lines: string[] = [];
-  if (user.address_street) {
-    lines.push(user.address_street);
-  }
+/** When the user was last active, and a bar per week for how active they have been. */
+function LastActivity({ lastActiveAt, weeks, max }: { lastActiveAt: number | null; weeks: number[]; max: number }) {
+  if (lastActiveAt === null) return <GridMuted>Aldri</GridMuted>;
 
-  const postalRegion = [user.address_postal_code, user.address_region]
-    .map((value) => value?.trim())
-    .filter(Boolean)
-    .join(" ");
-
-  if (postalRegion) {
-    lines.push(postalRegion);
-  }
-
-  return lines.length ? lines : undefined;
+  const days = Math.max(0, Math.floor((Date.now() - lastActiveAt) / DAY_MS));
+  const total = weeks.reduce((sum, value) => sum + value, 0);
+  return (
+    <span className="inline-flex items-center gap-2.5">
+      <GridBars
+        values={weeks}
+        max={max}
+        label={`${total} ${total === 1 ? "hendelse" : "hendelser"} siste ${weeks.length} uker`}
+        barTitle={(value, index) => {
+          const weeksAgo = weeks.length - 1 - index;
+          const when = weeksAgo === 0 ? "Siste 7 dager" : weeksAgo === 1 ? "Forrige uke" : `For ${weeksAgo} uker siden`;
+          return `${when}: ${value} ${value === 1 ? "hendelse" : "hendelser"}`;
+        }}
+      />
+      <span
+        className={days <= 30 ? "text-slate-700" : "text-slate-500"}
+        title={formatDate(new Date(lastActiveAt)) ?? undefined}
+      >
+        {days === 0 ? "I dag" : days === 1 ? "I går" : `${formatDayCount(days)} siden`}
+      </span>
+    </span>
+  );
 }
 
-function toTimestamp(value?: string | Date | null) {
-  if (!value) return 0;
-  const date = value instanceof Date ? value : new Date(value);
-  return Number.isNaN(date.getTime()) ? 0 : date.getTime();
+async function fetchCustomerAccesses(customerId: number): Promise<CustomerAccessEntry[]> {
+  const response = await fetch(`/api/customers/${customerId}/accesses`, { cache: "no-store" });
+  const payload = (await response.json().catch(() => ({}))) as { accesses?: CustomerAccessEntry[]; error?: string };
+  if (!response.ok) {
+    throw new Error(payload.error ?? "Kunne ikke hente tilganger");
+  }
+  return payload.accesses ?? [];
+}
+
+function toTime(value?: string | Date | null): number | null {
+  if (!value) return null;
+  const time = (value instanceof Date ? value : new Date(value)).getTime();
+  return Number.isNaN(time) ? null : time;
 }
 
 function formatRole(role?: string | null) {
@@ -369,15 +435,4 @@ function formatRole(role?: string | null) {
       .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
       .join(" ")
   );
-}
-
-function formatAccessLabel(access: UserAccess) {
-  return access.customer?.name?.trim() || "Ukjent kunde";
-}
-
-function getAccessLabels(user: UserRow) {
-  if (user.role === "super_admin") {
-    return ["Full tilgang"];
-  }
-  return (user.accesses ?? []).map((access) => formatAccessLabel(access));
 }

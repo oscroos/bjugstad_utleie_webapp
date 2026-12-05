@@ -1,6 +1,6 @@
 import { Suspense, cache } from "react";
 import { redirect } from "next/navigation";
-import AgreementsTable, { type AgreementRow } from "./AgreementsTable";
+import AgreementsExplorer, { type AgreementRow } from "./AgreementsExplorer";
 import { auth } from "@/lib/auth";
 import ErrorPanel from "@/components/ErrorPanel";
 import { loadAgreementsForUser, type AgreementPayload } from "@/lib/agreements";
@@ -33,46 +33,14 @@ export default async function AvtalerPage() {
         <div>
           <h1 className="text-3xl font-semibold text-slate-900">Avtaler</h1>
           <p className="mt-2 text-slate-600">
-            Oversikt over avtaler. Tabellen viser aktive avtaler og historikk med samme oppsett som andre oversikter.
+            Alle leieavtaler samlet: hva som løper nå, hva som snart utløper og hva som er avsluttet.
           </p>
         </div>
       </header>
 
-      <section className="space-y-10">
-        <div className="space-y-3">
-          <div>
-            <h2 className="text-xl font-semibold text-slate-900">Aktive avtaler</h2>
-            <p className="mt-1 text-sm text-slate-600">
-              Avtaler som er i drift akkurat nå.
-            </p>
-          </div>
-          <Suspense fallback={<AgreementsSectionLoading label="Laster aktive avtaler..." />}>
-            <AgreementsSection
-              userId={session.user.id}
-              role={session.user.role}
-              viewer={viewer}
-              kind="active"
-            />
-          </Suspense>
-        </div>
-
-        <div className="space-y-3">
-          <div>
-            <h2 className="text-xl font-semibold text-slate-900">Avtalehistorikk</h2>
-            <p className="mt-1 text-sm text-slate-600">
-              Tidligere avtaler som ikke lenger er aktive.
-            </p>
-          </div>
-          <Suspense fallback={<AgreementsSectionLoading label="Laster avtalehistorikk..." />}>
-            <AgreementsSection
-              userId={session.user.id}
-              role={session.user.role}
-              viewer={viewer}
-              kind="historical"
-            />
-          </Suspense>
-        </div>
-      </section>
+      <Suspense fallback={<AgreementsSectionLoading label="Laster avtaler..." />}>
+        <AgreementsSection userId={session.user.id} role={session.user.role} viewer={viewer} />
+      </Suspense>
     </main>
   );
 }
@@ -81,12 +49,10 @@ async function AgreementsSection({
   userId,
   role,
   viewer,
-  kind,
 }: {
   userId: string;
   role?: string | null;
   viewer: Viewer;
-  kind: "active" | "historical";
 }) {
   const { active, historical, error } = await getAgreementRowsForUser(userId, role);
 
@@ -102,21 +68,8 @@ async function AgreementsSection({
     );
   }
 
-  const agreements = kind === "active" ? active : historical;
-  const emptyMessage =
-    kind === "active"
-      ? "Ingen aktive avtaler enda."
-      : "Ingen historiske avtaler enda.";
-
-  return (
-    <section className="rounded-2xl border border-slate-200 bg-white shadow-sm">
-      <AgreementsTable
-        agreements={agreements}
-        emptyMessage={emptyMessage}
-        viewer={viewer}
-      />
-    </section>
-  );
+  // The grid works out each agreement's status from its dates, so it gets all of them in one list.
+  return <AgreementsExplorer agreements={[...active, ...historical]} viewer={viewer} />;
 }
 
 function AgreementsSectionLoading({ label }: { label: string }) {

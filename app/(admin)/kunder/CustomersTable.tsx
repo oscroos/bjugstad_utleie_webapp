@@ -1,15 +1,30 @@
 "use client";
 
-import { useState } from "react";
-import { fetchCustomerDetails } from "@/lib/api/customers";
-import { formatDisplay, formatPhone } from "@/lib/formatters";
-import DataTable, { type DataColumn } from "@/components/DataTable";
+import { useMemo, useState } from "react";
+import DataGrid, { type GridColumn } from "@/components/DataGrid";
+import {
+  GRID_TONES,
+  GridCount,
+  GridFigure,
+  GridFigures,
+  GridMuted,
+  GridSearch,
+  GridSegments,
+  GridToolbar,
+  matchesSearch,
+  searchTextOf,
+} from "@/components/DataGridParts";
 import CustomerAccessDialog, {
   type AccessDialogState,
   type CustomerAccessEntry,
 } from "@/components/dialogs/CustomerAccessDialog";
+import { fetchCustomerDetails } from "@/lib/api/customers";
+import { formatPhone } from "@/lib/formatters";
 
-type Customer = {
+// The Kunder tab (admin) in the new table design: key figures, a filter, a
+// search field and one dense grid. A click on a row opens the customer.
+
+export type Customer = {
   customerId: number;
   name?: string;
   email?: string;
@@ -22,45 +37,115 @@ type Customer = {
   customerNumber?: number;
 };
 
-type CustomersTableProps = {
-  customers: Customer[];
+/** How each customer uses the rental company and the portal, keyed by customer id. */
+export type CustomerUsage = {
+  /** Users with access to the customer in the portal. */
+  portalUsers: Record<number, number>;
+  /** Rental agreements that run today. Null when the agreements could not be fetched. */
+  runningAgreements: Record<number, number> | null;
 };
 
-export default function CustomersTable({ customers }: CustomersTableProps) {
-  const [dialogState, setDialogState] = useState<AccessDialogState>({
-    open: false,
-    loading: false,
-    error: null,
-    customerId: null,
-    customerName: "",
-    customer: null,
-    accesses: [],
-  });
+type Row = {
+  customer: Customer;
+  key: string;
+  place: string | null;
+  portalUsers: number;
+  /** Null when the agreements could not be fetched. */
+  runningAgreements: number | null;
+  missingContact: boolean;
+  searchText: string;
+};
 
-  function resetDialog() {
-    setDialogState({
-      open: false,
-      loading: false,
-      error: null,
-      customerId: null,
-      customerName: "",
-      customer: null,
-      accesses: [],
-    });
-  }
+type View = "all" | "withAgreements" | "withUsers" | "missingContact";
 
-  async function handleRowClick(customer: Customer) {
+const VIEW_MATCH: Record<View, (row: Row) => boolean> = {
+  all: () => true,
+  withAgreements: (row) => (row.runningAgreements ?? 0) > 0,
+  withUsers: (row) => row.portalUsers > 0,
+  missingContact: (row) => row.missingContact,
+};
+
+const VIEW_LABELS: Array<{ value: View; label: string }> = [
+  { value: "all", label: "Alle" },
+  { value: "withAgreements", label: "Med løpende avtaler" },
+  { value: "withUsers", label: "Med portalbrukere" },
+  { value: "missingContact", label: "Mangler kontaktinfo" },
+];
+
+const CLOSED_DIALOG: AccessDialogState = {
+  open: false,
+  loading: false,
+  error: null,
+  customerId: null,
+  customerName: "",
+  customer: null,
+  accesses: [],
+};
+
+export default function CustomersTable({ customers, usage }: { customers: Customer[]; usage: CustomerUsage }) {
+  const [dialogState, setDialogState] = useState<AccessDialogState>(CLOSED_DIALOG);
+  const [view, setView] = useState<View>("all");
+  const [search, setSearch] = useState("");
+  const agreementsKnown = usage.runningAgreements !== null;
+
+  const rows = useMemo<Row[]>(
+    () =>
+      customers.map((customer, index) => {
+        const place = [customer.postalCode?.trim(), customer.city?.trim()].filter(Boolean).join(" ") || null;
+        return {
+          customer,
+          key: customer.customerId?.toString() ?? `kunde-${index}`,
+          place,
+          portalUsers: usage.portalUsers[customer.customerId] ?? 0,
+          runningAgreements: usage.runningAgreements ? usage.runningAgreements[customer.customerId] ?? 0 : null,
+          missingContact: !customer.telephoneNumber?.trim() && !customer.email?.trim(),
+          searchText: searchTextOf([
+            customer.name,
+            customer.customerId,
+            customer.customerNumber,
+            customer.organizationNumber,
+            customer.contact,
+            customer.telephoneNumber,
+            customer.email,
+            customer.address,
+            place,
+          ]),
+        };
+      }),
+    [customers, usage],
+  );
+
+  const counts = useMemo(
+    () =>
+      Object.fromEntries(VIEW_LABELS.map(({ value }) => [value, rows.filter(VIEW_MATCH[value]).length])) as Record<
+        View,
+        number
+      >,
+    [rows],
+  );
+  const totals = useMemo(
+    () => ({
+      agreements: rows.reduce((sum, row) => sum + (row.runningAgreements ?? 0), 0),
+      users: rows.reduce((sum, row) => sum + row.portalUsers, 0),
+    }),
+    [rows],
+  );
+
+  const visibleRows = useMemo(
+    () => rows.filter((row) => VIEW_MATCH[view](row) && matchesSearch(row.searchText, search)),
+    [rows, search, view],
+  );
+
+  async function openCustomer(customer: Customer) {
     const customerId = customer.customerId;
     if (!customerId) return;
 
     setDialogState({
+      ...CLOSED_DIALOG,
       open: true,
       loading: true,
-      error: null,
       customerId,
       customerName: customer.name?.trim() || "Kunde",
-      customer: null,
-      accesses: [],
     });
 
     try {
@@ -68,131 +153,177 @@ export default function CustomersTable({ customers }: CustomersTableProps) {
         fetchCustomerDetails(customerId),
         fetchCustomerAccesses(customerId),
       ]);
-
-      setDialogState((prev) => ({
-        ...prev,
-        loading: false,
-        customer: details,
-        accesses,
-      }));
+      setDialogState((prev) => ({ ...prev, loading: false, customer: details, accesses }));
     } catch (error) {
       const message = error instanceof Error ? error.message : "Kunne ikke hente data";
-      setDialogState((prev) => ({
-        ...prev,
-        loading: false,
-        error: message,
-      }));
+      setDialogState((prev) => ({ ...prev, loading: false, error: message }));
     }
   }
 
-  const columns: DataColumn<Customer>[] = [
-    {
-      id: "id",
-      header: "ID",
-      accessor: (customer) => customer.customerId,
-      cell: (customer) => (
-        <span className="whitespace-nowrap text-slate-700">
-          {customer.customerId ?? "-"}
-        </span>
-      ),
-      sortValue: (customer) => customer.customerId ?? 0,
-      filterValue: (customer) => (customer.customerId ?? "-").toString(),
-      cellClassName: "whitespace-nowrap",
-    },
+  const text = (value: string | undefined, className = "") =>
+    value?.trim() ? (
+      <span className={`block truncate ${className}`} title={value}>
+        {value}
+      </span>
+    ) : (
+      <GridMuted>-</GridMuted>
+    );
+
+  const columns: GridColumn<Row>[] = [
     {
       id: "name",
       header: "Kunde",
-      accessor: (customer) => formatDisplay(customer.name, "Ukjent"),
-      cell: (customer) => (
-        <div className="font-medium text-slate-900">{formatDisplay(customer.name, "Ukjent")}</div>
+      sortValue: (row) => row.customer.name ?? null,
+      className: "max-w-[18rem]",
+      cell: (row) => (
+        <span className="block truncate font-medium text-slate-900" title={row.customer.name}>
+          {row.customer.name?.trim() || "Ukjent"}
+        </span>
       ),
-      sortValue: (customer) => formatDisplay(customer.name, "Ukjent").toLowerCase(),
-      filterValue: (customer) => formatDisplay(customer.name, "Ukjent"),
+    },
+    {
+      id: "customerNumber",
+      header: "Kundenr.",
+      sortValue: (row) => row.customer.customerNumber ?? null,
+      className: "whitespace-nowrap font-mono text-xs text-slate-600",
+      cell: (row) => row.customer.customerNumber ?? <GridMuted>-</GridMuted>,
+    },
+    {
+      id: "organization",
+      header: "Org.nr.",
+      sortValue: (row) => row.customer.organizationNumber ?? null,
+      className: "whitespace-nowrap font-mono text-xs text-slate-600",
+      cell: (row) => row.customer.organizationNumber?.trim() || <GridMuted>-</GridMuted>,
     },
     {
       id: "contact",
       header: "Kontakt",
-      accessor: (customer) => formatDisplay(customer.contact),
-      cell: (customer) => <span className="text-slate-700">{formatDisplay(customer.contact)}</span>,
-      sortValue: (customer) => formatDisplay(customer.contact),
-      filterValue: (customer) => formatDisplay(customer.contact),
+      sortValue: (row) => row.customer.contact ?? null,
+      className: "max-w-[12rem]",
+      cell: (row) => text(row.customer.contact),
     },
     {
       id: "phone",
       header: "Telefon",
-      accessor: (customer) => formatPhone(customer.telephoneNumber),
-      cell: (customer) => (
-        <span className="whitespace-nowrap text-slate-700">
-          {formatPhone(customer.telephoneNumber)}
-        </span>
-      ),
-      sortValue: (customer) => formatPhone(customer.telephoneNumber),
-      filterValue: (customer) => formatPhone(customer.telephoneNumber),
-      cellClassName: "min-w-[11rem] whitespace-nowrap",
+      sortValue: (row) => row.customer.telephoneNumber ?? null,
+      className: "whitespace-nowrap tabular-nums",
+      cell: (row) =>
+        row.customer.telephoneNumber?.trim() ? formatPhone(row.customer.telephoneNumber) : <GridMuted>-</GridMuted>,
     },
     {
       id: "email",
       header: "E-post",
-      accessor: (customer) => formatDisplay(customer.email),
-      cell: (customer) => <span className="text-slate-700">{formatDisplay(customer.email)}</span>,
-      sortValue: (customer) => formatDisplay(customer.email).toLowerCase(),
-      filterValue: (customer) => formatDisplay(customer.email),
+      sortValue: (row) => row.customer.email ?? null,
+      className: "max-w-[14rem]",
+      cell: (row) => text(row.customer.email),
     },
     {
-      id: "address",
-      header: "Adresse",
-      accessor: (customer) => formatAddress(customer)?.join(", ") ?? "-",
-      cell: (customer) => {
-        const addressLines = formatAddress(customer);
-        return addressLines ? (
-          <div className="whitespace-nowrap text-slate-700">
-            {addressLines.map((line, index) => (
-              <div key={`${customer.customerId}-address-${index}`}>{line}</div>
-            ))}
-          </div>
+      id: "place",
+      header: "Sted",
+      sortValue: (row) => row.customer.city ?? null,
+      className: "max-w-[12rem]",
+      cell: (row) =>
+        row.place ? (
+          <span className="block truncate" title={[row.customer.address, row.place].filter(Boolean).join(", ")}>
+            {row.place}
+          </span>
         ) : (
-          <span className="text-slate-400">-</span>
-        );
-      },
-      sortValue: (customer) => formatAddress(customer)?.join(", ") ?? "",
-      filterValue: (customer) => formatAddress(customer)?.join(", ") ?? "-",
-      cellClassName: "min-w-[12rem] whitespace-nowrap",
+          <GridMuted>-</GridMuted>
+        ),
     },
     {
-      id: "organization",
-      header: "Org.nr",
-      accessor: (customer) => formatDisplay(customer.organizationNumber),
-      cell: (customer) => <span className="text-slate-700">{formatDisplay(customer.organizationNumber)}</span>,
-      sortValue: (customer) => formatDisplay(customer.organizationNumber),
-      filterValue: (customer) => formatDisplay(customer.organizationNumber),
-      cellClassName: "whitespace-nowrap",
+      id: "agreements",
+      header: "Løpende avtaler",
+      align: "right",
+      sortValue: (row) => row.runningAgreements,
+      cell: (row) =>
+        row.runningAgreements === null ? (
+          <GridMuted>-</GridMuted>
+        ) : (
+          <GridCount value={row.runningAgreements} muted={row.runningAgreements === 0} />
+        ),
     },
     {
-      id: "customerNumber",
-      header: "Kundenummer",
-      accessor: (customer) => formatCustomerNumber(customer.customerNumber),
-      cell: (customer) => (
-        <span className="whitespace-nowrap text-slate-700">
-          {formatCustomerNumber(customer.customerNumber)}
-        </span>
-      ),
-      sortValue: (customer) => customer.customerNumber ?? "",
-      filterValue: (customer) => formatCustomerNumber(customer.customerNumber),
-      cellClassName: "whitespace-nowrap",
+      id: "users",
+      header: "Portalbrukere",
+      align: "right",
+      sortValue: (row) => row.portalUsers,
+      cell: (row) => <GridCount value={row.portalUsers} muted={row.portalUsers === 0} />,
     },
   ];
 
   return (
-    <>
-      <DataTable
-        data={customers}
+    <div className="space-y-4">
+      <GridFigures>
+        <GridFigure
+          label="Kunder"
+          value={counts.all}
+          detail="I Bjugstads kunderegister"
+          tone="blue"
+          active={view === "all"}
+          onClick={() => setView("all")}
+        />
+        <GridFigure
+          label="Med løpende avtaler"
+          value={counts.withAgreements}
+          detail={agreementsKnown ? `${totals.agreements} avtaler til sammen` : "Avtalene kunne ikke hentes"}
+          tone="emerald"
+          active={view === "withAgreements"}
+          onClick={() => setView("withAgreements")}
+        />
+        <GridFigure
+          label="Med portalbrukere"
+          value={counts.withUsers}
+          detail={`${totals.users} tilganger til sammen`}
+          tone="violet"
+          active={view === "withUsers"}
+          onClick={() => setView("withUsers")}
+        />
+        <GridFigure
+          label="Mangler kontaktinfo"
+          value={counts.missingContact}
+          detail="Verken telefon eller e-post"
+          tone="amber"
+          active={view === "missingContact"}
+          onClick={() => setView("missingContact")}
+        />
+      </GridFigures>
+
+      <DataGrid
+        rows={visibleRows}
         columns={columns}
-        getRowId={(customer, index) => customer.customerId?.toString() ?? String(index)}
-        emptyMessage="Ingen kunder funnet."
-        onRowClick={handleRowClick}
+        getRowId={(row) => row.key}
+        defaultSort={{ columnId: "name", direction: "asc" }}
+        // Green for customers with something running, grey for the rest.
+        rowAccent={(row) =>
+          row.runningAgreements === null
+            ? undefined
+            : GRID_TONES[row.runningAgreements > 0 ? "emerald" : "slate"].accent
+        }
+        onRowClick={(row) => void openCustomer(row.customer)}
+        resetPageKey={`${view}|${search}`}
+        rowNoun="kunder"
+        emptyMessage={search.trim() ? "Ingen kunder passer med søket." : "Ingen kunder i dette utvalget."}
+        toolbar={
+          <GridToolbar>
+            <GridSegments
+              label="Filtrer kunder"
+              value={view}
+              onChange={setView}
+              options={VIEW_LABELS.map((entry) => ({ ...entry, count: counts[entry.value] }))}
+            />
+            <GridSearch
+              value={search}
+              onChange={setSearch}
+              placeholder="Søk på kunde, org.nr., kontakt, sted..."
+              label="Søk i kunder"
+            />
+          </GridToolbar>
+        }
       />
-      <CustomerAccessDialog state={dialogState} onClose={resetDialog} />
-    </>
+
+      <CustomerAccessDialog state={dialogState} onClose={() => setDialogState(CLOSED_DIALOG)} />
+    </div>
   );
 }
 
@@ -203,28 +334,4 @@ async function fetchCustomerAccesses(customerId: number): Promise<CustomerAccess
     throw new Error(payload.error ?? "Kunne ikke hente tilganger");
   }
   return payload.accesses ?? [];
-}
-
-function formatAddress(customer: Pick<Customer, "address" | "postalCode" | "city">) {
-  const lines: string[] = [];
-
-  if (customer.address) {
-    lines.push(customer.address);
-  }
-
-  const postalCity = [customer.postalCode, customer.city]
-    .map((value) => value?.trim())
-    .filter(Boolean)
-    .join(" ");
-
-  if (postalCity) {
-    lines.push(postalCity);
-  }
-
-  return lines.length ? lines : undefined;
-}
-
-function formatCustomerNumber(value?: number | null) {
-  if (value === null || value === undefined) return "-";
-  return value.toString();
 }

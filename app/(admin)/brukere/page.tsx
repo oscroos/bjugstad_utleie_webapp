@@ -4,6 +4,7 @@ import { redirect } from "next/navigation";
 import AddUserDialog from "./AddUserDialog";
 import UsersTable from "./UsersTable";
 import ErrorPanel from "@/components/ErrorPanel";
+import { loadUserActivity } from "@/lib/user-activity";
 import { loadUsersForAdmin } from "@/lib/users";
 
 export default async function BrukerePage() {
@@ -21,7 +22,7 @@ export default async function BrukerePage() {
         <section className="rounded-2xl border border-slate-200 bg-white p-10 text-center shadow-sm">
           <h1 className="text-2xl font-semibold text-slate-900">Begrenset tilgang</h1>
           <p className="mt-3 text-slate-600">
-            Du trenger administratorrettigheter for a se brukerlisten.
+            Du trenger administratorrettigheter for å se brukerlisten.
           </p>
         </section>
       </main>
@@ -48,7 +49,8 @@ export default async function BrukerePage() {
 }
 
 async function UsersSection({ currentUserId }: { currentUserId: string | null }) {
-  const { users, error } = await loadUsersForAdmin();
+  // The users and what they have been doing lately are fetched side by side.
+  const [{ users, error }, activity] = await Promise.all([loadUsersForAdmin(), loadUserActivity()]);
 
   if (error) {
     return (
@@ -62,11 +64,7 @@ async function UsersSection({ currentUserId }: { currentUserId: string | null })
     );
   }
 
-  return (
-    <section className="rounded-2xl border border-slate-200 bg-white shadow-sm">
-      <UsersTable users={users} currentUserId={currentUserId} />
-    </section>
-  );
+  return <UsersTable users={users} currentUserId={currentUserId} activity={activity} />;
 }
 
 function UsersSectionLoading() {

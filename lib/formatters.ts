@@ -125,3 +125,19 @@ export function formatArea(squareMeters: number | null | undefined, fallback = "
   if (squareMeters === null || squareMeters === undefined || !Number.isFinite(squareMeters)) return fallback;
   return `${new Intl.NumberFormat("nb-NO", { maximumFractionDigits: 0 }).format(squareMeters)} m²`;
 }
+
+/**
+ * Two initials for a person: first and last name. Anything that is not a name,
+ * such as a "[TEST]" tag, is skipped; a single name gives its first two letters.
+ */
+export function initialsOf(name: string | null | undefined): string {
+  const words = (name ?? "")
+    // Tags in brackets or parentheses are not part of the name.
+    .replace(/\[[^\]]*\]|\([^)]*\)/g, " ")
+    .split(/\s+/)
+    .map((word) => word.replace(/^[^\p{L}]+/u, ""))
+    .filter((word) => /^\p{L}/u.test(word));
+  if (words.length === 0) return "?";
+  if (words.length === 1) return words[0].slice(0, 2).toUpperCase();
+  return (words[0][0] + words[words.length - 1][0]).toUpperCase();
+}

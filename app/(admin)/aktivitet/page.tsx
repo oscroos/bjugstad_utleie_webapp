@@ -46,7 +46,7 @@ export default async function AktivitetPage() {
 }
 
 async function ActivitySection() {
-  const { items, error } = await loadActivityForAdmin();
+  const { items, summary, error } = await loadActivityForAdmin();
 
   if (error) {
     return (
@@ -60,11 +60,7 @@ async function ActivitySection() {
     );
   }
 
-  return (
-    <section className="rounded-2xl border border-slate-200 bg-white shadow-sm">
-      <ActivityTable items={items} />
-    </section>
-  );
+  return <ActivityTable items={items} summary={summary} />;
 }
 
 function ActivitySectionLoading() {

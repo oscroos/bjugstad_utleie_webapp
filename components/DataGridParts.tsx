@@ -205,8 +205,18 @@ export function GridCount({ value, muted = false }: { value: number; muted?: boo
   );
 }
 
-/** A neutral chip that opens something, for example a machine or a company. */
-export function GridChip({ label, onClick }: { label: string; onClick: () => void }) {
+/** A neutral chip that opens something, for example a machine or a company. Without `onClick` it is just a label. */
+export function GridChip({ label, onClick }: { label: string; onClick?: () => void }) {
+  if (!onClick) {
+    return (
+      <span
+        title={label}
+        className="max-w-[9rem] truncate rounded border border-slate-200 bg-white px-1.5 py-0.5 text-xs text-slate-700"
+      >
+        {label}
+      </span>
+    );
+  }
   return (
     <button
       type="button"
@@ -251,6 +261,39 @@ export function GridMuted({ children }: { children: ReactNode }) {
 }
 
 // ---------------------------------------------------------------------------
+// Cards with facts (a profile, a company)
+// ---------------------------------------------------------------------------
+
+/** The frame used by the grid, for content that is not a table. */
+export function GridCard({ children, className = "" }: { children: ReactNode; className?: string }) {
+  return (
+    <section
+      className={`overflow-hidden rounded-xl border border-slate-200 bg-white shadow-[0_1px_2px_rgba(15,23,42,0.05)] ${className}`}
+    >
+      {children}
+    </section>
+  );
+}
+
+/** A set of labelled values, laid out in up to four columns. */
+export function GridFacts({ children }: { children: ReactNode }) {
+  return <dl className="grid gap-x-8 gap-y-4 px-5 py-4 sm:grid-cols-2 xl:grid-cols-4">{children}</dl>;
+}
+
+/**
+ * One labelled value: a small uppercase label with the value under it. `wide`
+ * gives it the whole row, for long text such as a comment.
+ */
+export function GridFact({ label, wide = false, children }: { label: string; wide?: boolean; children: ReactNode }) {
+  return (
+    <div className={`min-w-0 ${wide ? "sm:col-span-2 xl:col-span-4" : ""}`}>
+      <dt className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">{label}</dt>
+      <dd className="mt-0.5 break-words text-[13px] leading-5 text-slate-900">{children}</dd>
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
 // People and activity
 // ---------------------------------------------------------------------------
 
@@ -265,13 +308,24 @@ const AVATAR_COLOURS = [
 ];
 
 /** A round "profile picture" with the person's initials. The colour is fixed per person. */
-export function GridAvatar({ name, seed }: { name: string | null | undefined; seed: string }) {
+export function GridAvatar({
+  name,
+  seed,
+  size = "sm",
+}: {
+  name: string | null | undefined;
+  seed: string;
+  /** "sm" for table rows, "lg" for the top of a profile. */
+  size?: "sm" | "lg";
+}) {
   let hash = 0;
   for (const character of seed) hash = (hash * 31 + character.charCodeAt(0)) >>> 0;
   return (
     <span
       aria-hidden="true"
-      className={`inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-[11px] font-semibold tracking-wide ${AVATAR_COLOURS[hash % AVATAR_COLOURS.length]}`}
+      className={`inline-flex shrink-0 items-center justify-center rounded-full font-semibold tracking-wide ${
+        size === "lg" ? "h-14 w-14 text-lg" : "h-7 w-7 text-[11px]"
+      } ${AVATAR_COLOURS[hash % AVATAR_COLOURS.length]}`}
     >
       {initialsOf(name)}
     </span>

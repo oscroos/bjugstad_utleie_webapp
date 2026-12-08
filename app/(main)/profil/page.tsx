@@ -1,26 +1,17 @@
 import { Suspense } from "react";
 import { redirect } from "next/navigation";
-import {
-  IconCalendar,
-  IconHome,
-  IconMail,
-  IconPhone,
-  IconUser,
-} from "@tabler/icons-react";
 import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import type {
   CustomerAccessEntry,
   CustomerDetails,
 } from "@/components/dialogs/CustomerAccessDialog";
-import {
-  formatDate,
-  formatDisplay,
-  formatPhone,
-  formatUserAddress,
-} from "@/lib/formatters";
+import { GridAvatar, GridCard, GridFact, GridFacts, GridMuted, GridPill } from "@/components/DataGridParts";
+import { ProfileCompanySkeleton } from "@/components/PageSkeleton";
+import { formatDate, formatDisplay, formatPhone, formatUserAddress } from "@/lib/formatters";
+import { PAGE_HEADERS } from "@/lib/page-headers";
 import ProfileCompaniesSection from "./ProfileCompaniesSection";
-import ProfileActions from "./ProfileActions";
+import ProfileActions, { EditProfileButton } from "./ProfileActions";
 import type { CompanyCardState } from "./profileTypes";
 
 const GLOBAL_ADMIN_TEST_COMPANY_IDS = [2228, 1075] as const;
@@ -48,13 +39,6 @@ type ProfileSessionUser = {
   accesses?: SessionAccessEntry[] | null;
 };
 
-type ProfileRowEntry = {
-  key: string;
-  icon: React.ReactNode;
-  label: string;
-  value: string;
-};
-
 export default async function ProfilPage() {
   const session = await auth();
 
@@ -63,8 +47,8 @@ export default async function ProfilPage() {
   }
 
   const user = session.user as ProfileSessionUser;
-  const createdLabel = formatDate(user.createdAt) ?? "N/A";
-  const formattedPhone = formatPhone(user.phone, "N/A");
+  const createdLabel = formatDate(user.createdAt, { showTime: false });
+  const formattedPhone = user.phone?.trim() ? formatPhone(user.phone) : null;
   const formattedAddress = formatUserAddress({
     street: user.address_street,
     postalCode: user.address_postal_code,
@@ -97,143 +81,91 @@ export default async function ProfilPage() {
   const shouldShowGlobalAdminMessage =
     showEmptyCompanyState && isGlobalAdmin && !shouldMockGlobalAdminCompanies;
 
-  const profileHeaderName = formatDisplay(user.name, "Ukjent bruker");
-
-  const profileRows: ProfileRowEntry[] = [
-    {
-      key: "name",
-      icon: <IconUser className="h-5 w-5 text-slate-400" />,
-      label: "Navn",
-      value: formatDisplay(user.name, "N/A"),
-    },
-    {
-      key: "phone",
-      icon: <IconPhone className="h-5 w-5 text-slate-400" />,
-      label: "Telefon",
-      value: formattedPhone ?? "N/A",
-    },
-    {
-      key: "email",
-      icon: <IconMail className="h-5 w-5 text-slate-400" />,
-      label: "E-post",
-      value: formatDisplay(user.email, "N/A"),
-    },
-    {
-      key: "address",
-      icon: <IconHome className="h-5 w-5 text-slate-400" />,
-      label: "Adresse",
-      value: formattedAddress ?? "N/A",
-    },
-    {
-      key: "created",
-      icon: <IconCalendar className="h-5 w-5 text-slate-400" />,
-      label: "Bruker opprettet",
-      value: createdLabel ?? "N/A",
-    },
-  ];
-  const profileRowPairs = chunkRows(profileRows);
+  const header = PAGE_HEADERS["/profil"];
+  const displayName = formatDisplay(user.name, "Ukjent bruker");
 
   return (
-    <main className="p-8 space-y-6">
-      <header className="flex flex-col gap-4">
+    <main className="space-y-6 p-8">
+      <header className="flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
         <div>
-          <h1 className="text-3xl font-semibold text-slate-900">Min profil</h1>
-          <p className="mt-2 text-slate-600">
-            Administrer dine personlige kontodetaljer og se informasjon knyttet til selskapet du representerer.
-          </p>
+          <h1 className="text-3xl font-semibold text-slate-900">{header.title}</h1>
+          <p className="mt-2 text-slate-600">{header.subtitle}</p>
         </div>
+        <EditProfileButton />
       </header>
 
-      <section className="space-y-10">
-        <div className="space-y-3">
-          <div>
-            <h2 className="text-xl font-semibold text-slate-900">Personprofil</h2>
-            <p className="mt-1 text-sm text-slate-600">
-              Dine kontaktdata og kontoopplysninger. Dette utgjør all persondata vi har lagret om deg.
-            </p>
-          </div>
-
-          <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
-            <div className="border-b border-slate-100 bg-slate-50 px-6 py-4">
-              <h3 className="text-lg font-semibold text-slate-900">{profileHeaderName}</h3>
-            </div>
-
-            <div className="overflow-x-auto">
-              <table className="min-w-full divide-y divide-slate-100 md:hidden">
-                <tbody className="divide-y divide-slate-100 bg-white text-sm">
-                  {profileRows.map((row) => (
-                    <ProfileRow key={row.key} icon={row.icon} label={row.label} value={row.value} />
-                  ))}
-                </tbody>
-              </table>
-
-              <table className="hidden min-w-full divide-y divide-slate-100 md:table">
-                <tbody className="divide-y divide-slate-100 bg-white text-sm">
-                  {profileRowPairs.map((pair) => (
-                    <tr key={pair.map((row) => row.key).join("-")} className="bg-white transition">
-                      {pair.map((row, index) => (
-                        <ProfileRowCells
-                          key={row.key}
-                          icon={row.icon}
-                          label={row.label}
-                          value={row.value}
-                          withDividerAfter={index === 0}
-                        />
-                      ))}
-                      {pair.length === 1 && (
-                        <>
-                          <th className="px-6 py-4 text-sm font-semibold text-slate-600" />
-                          <td className="px-6 py-4 text-sm text-slate-900" />
-                        </>
-                      )}
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-
-            <ProfileActions />
-          </section>
-        </div>
-
-        <div className="space-y-3">
-          <div>
-            <h2 className="text-xl font-semibold text-slate-900">Selskapsprofil</h2>
-            <p className="mt-1 text-sm text-slate-600">
-              Informasjon om selskapene du er tilknyttet, inkludert tilgangsnivåer og roller.
-            </p>
-          </div>
-
-          {showEmptyCompanyState ? (
-            <section className="rounded-2xl border border-slate-200 bg-white shadow-sm">
-              <div className="px-6 py-8 text-center">
-                <p className="text-sm font-semibold text-slate-700">
-                  {shouldShowGlobalAdminMessage
-                    ? "Som administrator har du tilgang til alle selskaper."
-                    : "Ingen selskapsinformasjon tilgjengelig enda."}
-                </p>
-                {!shouldShowGlobalAdminMessage && (
-                  <p className="mt-2 text-sm text-slate-500">
-                    Når selskapet ditt er registrert vil dataen dukke opp her.
-                  </p>
-                )}
+      <section className="space-y-3">
+        <SectionHeading
+          title="Personprofil"
+          description="Dine kontaktdata og kontoopplysninger. Dette er all persondata vi har lagret om deg."
+        />
+        <GridCard>
+          <div className="flex items-center gap-4 border-b border-slate-200 px-5 py-4">
+            <GridAvatar name={user.name} seed={user.id} size="lg" />
+            <div className="min-w-0">
+              <h3 className="truncate text-lg font-semibold text-slate-900">{displayName}</h3>
+              <div className="mt-1">
+                <GridPill tone={isGlobalAdmin ? "violet" : "slate"}>{isGlobalAdmin ? "Administrator" : "Kunde"}</GridPill>
               </div>
-            </section>
-          ) : (
-            <Suspense fallback={<ProfileCompaniesLoading />}>
-              <ProfileCompaniesSectionServer
-                customerIds={accessibleCustomerIds}
-                accessEntries={Array.from(accessRoleByCustomer.entries()).map(([customerId, access]) => ({
-                  customerId,
-                  role: access.role ?? null,
-                }))}
-                shouldMockGlobalAdminCompanies={shouldMockGlobalAdminCompanies}
-              />
-            </Suspense>
-          )}
-        </div>
+            </div>
+          </div>
+          <GridFacts>
+            <GridFact label="Telefon">
+              {formattedPhone ? <span className="tabular-nums">{formattedPhone}</span> : <GridMuted>-</GridMuted>}
+            </GridFact>
+            <GridFact label="E-post">{user.email?.trim() || <GridMuted>-</GridMuted>}</GridFact>
+            <GridFact label="Adresse">{formattedAddress ?? <GridMuted>-</GridMuted>}</GridFact>
+            <GridFact label="Bruker opprettet">
+              {createdLabel ? <span className="tabular-nums">{createdLabel}</span> : <GridMuted>-</GridMuted>}
+            </GridFact>
+          </GridFacts>
+          <ProfileActions />
+        </GridCard>
+      </section>
+
+      <section className="space-y-3">
+        <SectionHeading
+          title="Selskapsprofil"
+          description="Selskapene du er knyttet til, og hvem som har tilgang til dem."
+        />
+        {showEmptyCompanyState ? (
+          <GridCard>
+            <div className="px-5 py-8 text-center">
+              <p className="text-sm font-semibold text-slate-700">
+                {shouldShowGlobalAdminMessage
+                  ? "Som administrator har du tilgang til alle selskaper."
+                  : "Ingen selskapsinformasjon tilgjengelig ennå."}
+              </p>
+              {!shouldShowGlobalAdminMessage ? (
+                <p className="mt-2 text-sm text-slate-500">
+                  Når selskapet ditt er registrert, vises det her.
+                </p>
+              ) : null}
+            </div>
+          </GridCard>
+        ) : (
+          <Suspense fallback={<ProfileCompanySkeleton />}>
+            <ProfileCompaniesSectionServer
+              customerIds={accessibleCustomerIds}
+              accessEntries={Array.from(accessRoleByCustomer.entries()).map(([customerId, access]) => ({
+                customerId,
+                role: access.role ?? null,
+              }))}
+              shouldMockGlobalAdminCompanies={shouldMockGlobalAdminCompanies}
+            />
+          </Suspense>
+        )}
       </section>
     </main>
+  );
+}
+
+function SectionHeading({ title, description }: { title: string; description: string }) {
+  return (
+    <div>
+      <h2 className="text-base font-semibold text-slate-900">{title}</h2>
+      <p className="mt-0.5 text-sm text-slate-500">{description}</p>
+    </div>
   );
 }
 
@@ -255,17 +187,6 @@ async function ProfileCompaniesSectionServer({
       accessEntries={accessEntries}
       shouldMockGlobalAdminCompanies={shouldMockGlobalAdminCompanies}
     />
-  );
-}
-
-function ProfileCompaniesLoading() {
-  return (
-    <section className="rounded-2xl border border-slate-200 bg-white shadow-sm">
-      <div className="flex items-center gap-3 px-6 py-6 text-sm text-slate-600">
-        <div className="h-5 w-5 animate-spin rounded-full border-2 border-slate-200 border-t-blue-600" />
-        Laster selskapsinformasjon...
-      </div>
-    </section>
   );
 }
 
@@ -371,46 +292,6 @@ async function fetchCustomerAccessesServer(customerId: number): Promise<Customer
   }));
 }
 
-function ProfileRow({
-  icon,
-  label,
-  value,
-}: Omit<ProfileRowEntry, "key">) {
-  return (
-    <tr className="bg-white transition">
-      <ProfileRowCells icon={icon} label={label} value={value} />
-    </tr>
-  );
-}
-
-function ProfileRowCells({
-  icon,
-  label,
-  value,
-  withDividerAfter = false,
-}: {
-  icon: React.ReactNode;
-  label: string;
-  value: string;
-  withDividerAfter?: boolean;
-}) {
-  const dividerClass = withDividerAfter ? "md:border-r md:border-slate-100" : "";
-  return (
-    <>
-      <th
-        scope="row"
-        className={`w-1/3 px-6 py-4 text-sm font-semibold text-slate-600 md:w-auto ${withDividerAfter ? "md:pr-8" : ""}`}
-      >
-        <div className="flex items-center gap-2 text-slate-600">
-          {icon}
-          <span>{label}</span>
-        </div>
-      </th>
-      <td className={`px-6 py-4 text-sm font-medium text-slate-900 ${dividerClass}`}>{value}</td>
-    </>
-  );
-}
-
 function normalizeCustomerId(value: unknown): number | null {
   if (typeof value === "number" && Number.isFinite(value)) {
     return value;
@@ -420,12 +301,4 @@ function normalizeCustomerId(value: unknown): number | null {
     return Number.isNaN(parsed) ? null : parsed;
   }
   return null;
-}
-
-function chunkRows(rows: ProfileRowEntry[], chunkSize = 2) {
-  const pairs: ProfileRowEntry[][] = [];
-  for (let index = 0; index < rows.length; index += chunkSize) {
-    pairs.push(rows.slice(index, index + chunkSize));
-  }
-  return pairs;
 }

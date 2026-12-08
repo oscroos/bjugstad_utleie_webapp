@@ -16,6 +16,7 @@ import {
 } from "@tabler/icons-react";
 import { formatDate } from "@/lib/formatters";
 import { useDialogs } from "@/components/dialogs/ConfirmDialog";
+import { PAGE_HEADERS } from "@/lib/page-headers";
 
 type FolderKindValue = "SYSTEM" | "PROJECT" | "CUSTOM";
 type CallOffStatusValue =
@@ -300,9 +301,9 @@ export default function DocumentHotelClient() {
     <main className="space-y-6 p-8">
       <header className="flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
         <div>
-          <h1 className="text-3xl font-semibold text-slate-900">Dokumenter</h1>
+          <h1 className="text-3xl font-semibold text-slate-900">{PAGE_HEADERS["/dokumenter"].title}</h1>
           <p className="mt-2 max-w-3xl text-sm text-slate-600">
-            Dokumenthotell, prosjektmapper og avrop samlet per kunde.
+            {PAGE_HEADERS["/dokumenter"].subtitle}
           </p>
         </div>
         <div className="w-full max-w-sm">
@@ -399,7 +400,6 @@ export default function DocumentHotelClient() {
   );
 }
 
-/(function DocumentHotelPanel\(\{[\s\S]*?\n\}\) \{)/
 function DocumentHotelPanel({
   tree,
   selectedFolder,
@@ -1019,7 +1019,6 @@ function CallOffList({
   );
 }
 
-/(function CallOffActions\(\{[\s\S]*?\n\}\) \{)/
 function CallOffActions({
   callOff,
   integrationConfigured,

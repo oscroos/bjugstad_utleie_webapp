@@ -4,6 +4,8 @@ import AgreementsExplorer, { type AgreementRow } from "./AgreementsExplorer";
 import { auth } from "@/lib/auth";
 import ErrorPanel from "@/components/ErrorPanel";
 import { loadAgreementsForUser, type AgreementPayload } from "@/lib/agreements";
+import { PAGE_HEADERS } from "@/lib/page-headers";
+import { GridSkeleton } from "@/components/PageSkeleton";
 
 type Viewer = { id?: string | null; role?: string | null };
 
@@ -31,14 +33,14 @@ export default async function AvtalerPage() {
     <main className="p-8 space-y-6">
       <header className="flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
         <div>
-          <h1 className="text-3xl font-semibold text-slate-900">Avtaler</h1>
+          <h1 className="text-3xl font-semibold text-slate-900">{PAGE_HEADERS["/avtaler"].title}</h1>
           <p className="mt-2 text-slate-600">
-            Alle leieavtaler samlet: hva som løper nå, hva som snart utløper og hva som er avsluttet.
+            {PAGE_HEADERS["/avtaler"].subtitle}
           </p>
         </div>
       </header>
 
-      <Suspense fallback={<AgreementsSectionLoading label="Laster avtaler..." />}>
+      <Suspense fallback={<GridSkeleton />}>
         <AgreementsSection userId={session.user.id} role={session.user.role} viewer={viewer} />
       </Suspense>
     </main>
@@ -70,23 +72,6 @@ async function AgreementsSection({
 
   // The grid works out each agreement's status from its dates, so it gets all of them in one list.
   return <AgreementsExplorer agreements={[...active, ...historical]} viewer={viewer} />;
-}
-
-function AgreementsSectionLoading({ label }: { label: string }) {
-  return (
-    <section className="rounded-2xl border border-slate-200 bg-white shadow-sm">
-      <div className="flex items-center gap-3 border-b border-slate-100 px-6 py-4 text-sm text-slate-600">
-        <div className="h-5 w-5 animate-spin rounded-full border-2 border-slate-200 border-t-blue-600" />
-        {label}
-      </div>
-      <div className="space-y-3 p-4">
-        <div className="h-12 rounded-xl bg-slate-100" />
-        <div className="h-12 rounded-xl bg-slate-100" />
-        <div className="h-12 rounded-xl bg-slate-100" />
-        <div className="h-12 rounded-xl bg-slate-100" />
-      </div>
-    </section>
-  );
 }
 
 function mapAgreement(payload: AgreementPayload): AgreementRow {

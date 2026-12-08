@@ -4,6 +4,7 @@ import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { getGpsIngestionConfig } from "@/lib/telemetry/config";
 import TelemetryAdminClient from "./TelemetryAdminClient";
+import { PAGE_HEADERS } from "@/lib/page-headers";
 
 export default async function TelemetriPage() {
   const session = await auth();
@@ -44,9 +45,9 @@ export default async function TelemetriPage() {
     return (
       <main className="space-y-6 p-8">
         <header>
-          <h1 className="text-3xl font-semibold text-slate-900">Telemetrienheter</h1>
+          <h1 className="text-3xl font-semibold text-slate-900">{PAGE_HEADERS["/telemetri"].title}</h1>
           <p className="mt-2 text-slate-600">
-            Koble leverandør-ID eller IMEI til maskiner og følg mottaksstatus.
+            {PAGE_HEADERS["/telemetri"].subtitle}
           </p>
         </header>
 

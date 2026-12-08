@@ -1,33 +1,32 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
+import { useRouter } from "next/navigation";
+import { IconLoader2, IconTrash } from "@tabler/icons-react";
+import DataGrid, { type GridColumn } from "@/components/DataGrid";
 import {
-  IconBuilding,
-  IconHome,
-  IconId,
-  IconLoader2,
-  IconMail,
-  IconPhone,
-  IconUserCircle,
-  IconTrash,
-} from "@tabler/icons-react";
-import type {
-  CustomerAccessEntry,
+  GridAvatar,
+  GridCard,
+  GridCount,
+  GridFact,
+  GridFacts,
+  GridMuted,
+  GridPill,
+  gridLinkClass,
+  type GridTone,
+} from "@/components/DataGridParts";
+import CustomerAccessDialog, {
+  type AccessDialogState,
+  type CustomerAccessEntry,
 } from "@/components/dialogs/CustomerAccessDialog";
-import {
-  formatCustomerAddress,
-  formatDisplay,
-  formatPhone,
-} from "@/lib/formatters";
 import { destructiveIconButtonClass, standardButtonClass } from "@/lib/buttonStyles";
+import { formatCustomerAddress, formatPhone, normalizePhone } from "@/lib/formatters";
 import type { CompanyCardState } from "./profileTypes";
 
-type ProfileRowEntry = {
-  key: string;
-  icon: React.ReactNode;
-  label: string;
-  value: string;
-};
+// The companies the user belongs to, on Min profil: one card per company with
+// its details and the users who have access to it. Company admins can change
+// roles and remove users there. A click on the company name opens the same
+// company dialog as in the admin tables, with contact persons and agreements.
 
 export default function ProfileCompaniesSection({
   initialCards,
@@ -41,6 +40,10 @@ export default function ProfileCompaniesSection({
   shouldMockGlobalAdminCompanies: boolean;
 }) {
   const [companyCards, setCompanyCards] = useState<CompanyCardState[]>(initialCards);
+  const [dialogState, setDialogState] = useState<AccessDialogState>(CLOSED_DIALOG);
+  // Whether the user may change accesses in the company whose dialog is open.
+  const [dialogCanManage, setDialogCanManage] = useState(false);
+  const router = useRouter();
 
   useEffect(() => {
     setCompanyCards(initialCards);
@@ -51,52 +54,78 @@ export default function ProfileCompaniesSection({
     [accessEntries],
   );
 
-  function handleAccessesUpdated(
-    customerId: number,
-    updatedAccesses: CustomerAccessEntry[],
-  ) {
+  function handleAccessesUpdated(customerId: number, updatedAccesses: CustomerAccessEntry[]) {
     setCompanyCards((prev) =>
-      prev.map((card) =>
-        card.customerId === customerId
-          ? { ...card, accesses: updatedAccesses }
-          : card,
-      ),
+      prev.map((card) => (card.customerId === customerId ? { ...card, accesses: updatedAccesses } : card)),
     );
+  }
+
+  // The card already has the company's details and accesses, so the dialog opens with them at once.
+  function openCompany(card: CompanyCardState, canManage: boolean) {
+    if (!card.company) return;
+    setDialogCanManage(canManage);
+    setDialogState({
+      ...CLOSED_DIALOG,
+      open: true,
+      customerId: card.customerId,
+      customerName: card.company.name?.trim() || "Kunde",
+      customer: card.company,
+      accesses: card.accesses,
+    });
+  }
+
+  function closeCompany() {
+    setDialogState(CLOSED_DIALOG);
+    // Accesses may have been changed in the dialog; reload the cards.
+    if (dialogCanManage) router.refresh();
   }
 
   return (
     <div className="space-y-4">
       {companyCards.map((card) => {
-        const roleEntry = accessRoleByCustomer.get(card.customerId);
-        const canManageAccesses =
-          roleEntry === "admin" && !shouldMockGlobalAdminCompanies;
-
+        const role = accessRoleByCustomer.get(card.customerId) ?? null;
+        const canManage = role === "admin" && !shouldMockGlobalAdminCompanies;
         return (
           <CompanyProfileCard
             key={card.customerId}
             card={card}
-            canManageAccesses={canManageAccesses}
+            // Administrators see example companies here; their own role in them is "administrator".
+            viewerRole={shouldMockGlobalAdminCompanies ? "super_admin" : role}
+            canManageAccesses={canManage}
             onAccessesUpdated={handleAccessesUpdated}
+            onOpen={() => openCompany(card, canManage)}
           />
         );
       })}
       {companyError ? (
-        <div className="rounded-xl border border-yellow-200 bg-yellow-50 px-4 py-3 text-sm text-yellow-800">
+        <div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800">
           {companyError}
         </div>
       ) : null}
+
+      <CustomerAccessDialog
+        state={dialogState}
+        onClose={closeCompany}
+        // Only company admins may change who has access; everyone else sees the list read-only.
+        permissions={{ canEditRoles: dialogCanManage, canRemoveUsers: dialogCanManage, canSave: dialogCanManage }}
+      />
     </div>
   );
 }
 
 function CompanyProfileCard({
   card,
+  viewerRole,
   canManageAccesses,
   onAccessesUpdated,
+  onOpen,
 }: {
   card: CompanyCardState;
+  viewerRole: string | null;
   canManageAccesses: boolean;
   onAccessesUpdated: (customerId: number, accesses: CustomerAccessEntry[]) => void;
+  /** Opens the company's details. */
+  onOpen: () => void;
 }) {
   const { customerId, company, status, error, accesses } = card;
   const [entries, setEntries] = useState<CustomerAccessEntry[]>(accesses);
@@ -115,61 +144,11 @@ function CompanyProfileCard({
     return entries.some((entry) => baseline.get(entry.userId) !== entry.role);
   }, [entries, accesses]);
 
-  const headerName = formatDisplay(
-    company?.name,
-    status === "error" ? "Ukjent selskap" : "Selskap",
-  );
-
-  const companyRows: ProfileRowEntry[] = company
-    ? [
-        {
-          key: "id",
-          icon: <IconId className="h-5 w-5 text-slate-400" />,
-          label: "ID",
-          value: String(company.customerId ?? customerId),
-        },
-        {
-          key: "org",
-          icon: <IconBuilding className="h-5 w-5 text-slate-400" />,
-          label: "Org.nr.",
-          value: formatDisplay(company.organizationNumber, "N/A"),
-        },
-        {
-          key: "contact",
-          icon: <IconUserCircle className="h-5 w-5 text-slate-400" />,
-          label: "Kontakt",
-          value: formatDisplay(company.contact, "N/A"),
-        },
-        {
-          key: "phone",
-          icon: <IconPhone className="h-5 w-5 text-slate-400" />,
-          label: "Telefon",
-          value: formatPhone(company.telephoneNumber, "N/A"),
-        },
-        {
-          key: "email",
-          icon: <IconMail className="h-5 w-5 text-slate-400" />,
-          label: "E-post",
-          value: formatDisplay(company.email, "N/A"),
-        },
-        {
-          key: "address",
-          icon: <IconHome className="h-5 w-5 text-slate-400" />,
-          label: "Adresse",
-          value: formatCustomerAddress(company),
-        },
-      ]
-    : [];
-
-  const companyRowPairs = chunkRows(companyRows);
-
   function toggleRole(userId: string) {
     if (!canManageAccesses) return;
     setEntries((prev) =>
       prev.map((entry) =>
-        entry.userId === userId
-          ? { ...entry, role: entry.role === "admin" ? "user" : "admin" }
-          : entry,
+        entry.userId === userId ? { ...entry, role: entry.role === "admin" ? "user" : "admin" } : entry,
       ),
     );
   }
@@ -207,153 +186,156 @@ function CompanyProfileCard({
     }
   }
 
+  const columns: GridColumn<CustomerAccessEntry>[] = [
+    {
+      id: "name",
+      header: "Bruker",
+      sortValue: (entry) => entry.name ?? null,
+      className: "max-w-[18rem]",
+      cell: (entry) => (
+        <span className="flex items-center gap-2.5">
+          <GridAvatar name={entry.name} seed={entry.userId} />
+          <span className="truncate font-medium text-slate-900">{entry.name?.trim() || "Ukjent bruker"}</span>
+        </span>
+      ),
+    },
+    {
+      id: "phone",
+      header: "Telefon",
+      sortValue: (entry) => entry.phone ?? null,
+      className: "whitespace-nowrap tabular-nums",
+      cell: (entry) => (entry.phone ? formatPhone(entry.phone) : <GridMuted>-</GridMuted>),
+    },
+    {
+      id: "email",
+      header: "E-post",
+      sortValue: (entry) => entry.email ?? null,
+      className: "max-w-[18rem]",
+      cell: (entry) =>
+        entry.email ? (
+          <span className="block truncate" title={entry.email}>
+            {entry.email}
+          </span>
+        ) : (
+          <GridMuted>-</GridMuted>
+        ),
+    },
+    {
+      id: "role",
+      header: "Rolle",
+      sortValue: (entry) => companyRoleLabel(entry.role),
+      cell: (entry) =>
+        canManageAccesses ? (
+          <button
+            type="button"
+            onClick={() => toggleRole(entry.userId)}
+            title="Klikk for å bytte mellom selskapsadmin og selskapsbruker"
+            className="cursor-pointer rounded-full transition hover:brightness-95"
+          >
+            <GridPill tone={companyRoleTone(entry.role)}>{companyRoleLabel(entry.role)}</GridPill>
+          </button>
+        ) : (
+          <GridPill tone={companyRoleTone(entry.role)}>{companyRoleLabel(entry.role)}</GridPill>
+        ),
+    },
+    ...(canManageAccesses
+      ? [
+          {
+            id: "remove",
+            header: "",
+            align: "right",
+            className: "w-px",
+            cell: (entry) => (
+              <button
+                type="button"
+                onClick={() => removeEntry(entry.userId)}
+                className={destructiveIconButtonClass}
+                aria-label="Fjern"
+                title="Fjern"
+              >
+                <IconTrash className="h-4 w-4" />
+              </button>
+            ),
+          } satisfies GridColumn<CustomerAccessEntry>,
+        ]
+      : []),
+  ];
+
   return (
-    <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
-      <div className="border-b border-slate-100 bg-slate-50 px-6 py-4">
-        <div className="text-slate-900">
-          <h3 className="text-lg font-semibold">
-            {headerName}
-            <span className="ml-3 text-sm font-normal text-slate-500">ID {customerId}</span>
+    <GridCard>
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 px-5 py-4">
+        <div className="min-w-0">
+          <h3 className="text-lg font-semibold text-slate-900">
+            {company ? (
+              <button
+                type="button"
+                onClick={onOpen}
+                title="Vis selskapsdetaljer"
+                className={`${gridLinkClass} block font-semibold`}
+              >
+                {company.name?.trim() || "Selskap"}
+              </button>
+            ) : (
+              <span className="block truncate">{status === "error" ? "Ukjent selskap" : "Selskap"}</span>
+            )}
           </h3>
+          <p className="mt-0.5 font-mono text-xs text-slate-500">ID {customerId}</p>
         </div>
+        {viewerRole ? (
+          <GridPill tone={viewerRole === "super_admin" ? "violet" : companyRoleTone(viewerRole)}>
+            {viewerRole === "super_admin" ? "Du er administrator" : `Du er ${companyRoleLabel(viewerRole).toLowerCase()}`}
+          </GridPill>
+        ) : null}
       </div>
 
       {status === "error" || !company ? (
-        <div className="px-6 py-6 text-sm text-red-700">
+        <p className="px-5 py-5 text-sm text-red-700">
           {error ?? "Kunne ikke hente selskapsinformasjon for dette selskapet."}
-        </div>
+        </p>
       ) : (
-        <div className="overflow-hidden">
-          <div className="overflow-x-auto">
-            <table className="min-w-full divide-y divide-slate-100 md:hidden">
-              <tbody className="divide-y divide-slate-100 bg-white text-sm">
-                {companyRows.map((row) => (
-                  <ProfileRow
-                    key={`${customerId}-${row.key}`}
-                    icon={row.icon}
-                    label={row.label}
-                    value={row.value}
-                  />
-                ))}
-              </tbody>
-            </table>
-
-            <table className="hidden min-w-full divide-y divide-slate-100 md:table">
-              <tbody className="divide-y divide-slate-100 bg-white text-sm">
-                {companyRowPairs.map((pair) => (
-                  <tr
-                    key={`${customerId}-${pair.map((row) => row.key).join("-")}`}
-                    className="bg-white transition"
-                  >
-                    {pair.map((row, index) => (
-                      <ProfileRowCells
-                        key={`${customerId}-${row.key}`}
-                        icon={row.icon}
-                        label={row.label}
-                        value={row.value}
-                        withDividerAfter={index === 0}
-                      />
-                    ))}
-                    {pair.length === 1 && (
-                      <>
-                        <th className="px-6 py-4 text-sm font-semibold text-slate-600" />
-                        <td className="px-6 py-4 text-sm text-slate-900" />
-                      </>
-                    )}
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        </div>
+        <GridFacts>
+          <GridFact label="Org.nr.">{optional(company.organizationNumber, "font-mono")}</GridFact>
+          <GridFact label="Kontakt">{optional(company.contact)}</GridFact>
+          <GridFact label="Telefon">
+            {company.telephoneNumber?.trim() ? (
+              formatPhone(normalizePhone(company.telephoneNumber) ?? company.telephoneNumber)
+            ) : (
+              <GridMuted>-</GridMuted>
+            )}
+          </GridFact>
+          <GridFact label="E-post">{optional(company.email)}</GridFact>
+          <GridFact label="Adresse">{optional(formatCustomerAddress(company, ""))}</GridFact>
+        </GridFacts>
       )}
 
       {status === "ready" ? (
-        <div className="border-t border-slate-100 bg-white px-6 py-5">
-          <div className="flex items-center justify-between">
-            <h4 className="text-lg font-semibold text-slate-900">Brukertilganger</h4>
-            <span className="text-sm text-slate-500">
-              {entries.length} bruker{entries.length === 1 ? "" : "e"}
-            </span>
+        <div className="border-t border-slate-200">
+          <div className="flex items-center gap-2 px-5 py-3">
+            <h4 className="text-sm font-semibold text-slate-900">Brukertilganger</h4>
+            <GridCount value={entries.length} muted={entries.length === 0} />
+          </div>
+          <div className="border-t border-slate-200">
+            <DataGrid
+              embedded
+              rows={entries}
+              columns={columns}
+              getRowId={(entry) => entry.userId}
+              defaultSort={{ columnId: "name", direction: "asc" }}
+              rowNoun="brukere"
+              emptyMessage="Ingen registrerte tilganger for dette selskapet."
+            />
           </div>
 
-          {entries.length === 0 ? (
-            <div className="mt-3 rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm text-slate-600">
-              Ingen registrerte tilganger for dette selskapet.
-            </div>
-          ) : (
-            <div className="mt-3 space-y-3">
-              {entries.map((entry) => (
-                <div key={entry.userId} className="flex items-center gap-3">
-                  <div className="flex min-w-0 flex-1 items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white px-4 py-3">
-                    <div className="min-w-0">
-                      <div className="truncate text-sm font-semibold text-slate-900">
-                        {formatDisplay(entry.name, "Ukjent bruker")}
-                      </div>
-                      <div className="mt-0.5 flex flex-wrap items-center gap-2 text-xs text-slate-500">
-                        <span>{formatPhone(entry.phone)}</span>
-                        {entry.email ? (
-                          <>
-                            <span className="text-slate-300">&middot;</span>
-                            <span className="truncate">{entry.email}</span>
-                          </>
-                        ) : null}
-                      </div>
-                    </div>
-                    {canManageAccesses ? (
-                      <button
-                        type="button"
-                        onClick={() => toggleRole(entry.userId)}
-                        className={`whitespace-nowrap rounded-full border px-3 py-1 text-xs font-semibold cursor-pointer ${
-                          entry.role === "admin"
-                            ? "border-amber-200 bg-amber-50 text-amber-800"
-                            : "border-blue-200 bg-blue-50 text-blue-800"
-                        }`}
-                      >
-                        {formatCompanyRole(entry.role)}
-                      </button>
-                    ) : (
-                      <span
-                        className={`whitespace-nowrap rounded-full border px-3 py-1 text-xs font-semibold ${
-                          entry.role === "admin"
-                            ? "border-amber-200 bg-amber-50 text-amber-800"
-                            : "border-blue-200 bg-blue-50 text-blue-800"
-                        }`}
-                      >
-                        {formatCompanyRole(entry.role)}
-                      </span>
-                    )}
-                  </div>
-                  {canManageAccesses ? (
-                    <button
-                      type="button"
-                      onClick={() => removeEntry(entry.userId)}
-                      className={destructiveIconButtonClass}
-                      aria-label="Fjern"
-                      title="Fjern"
-                    >
-                      <IconTrash className="h-4 w-4" />
-                    </button>
-                  ) : null}
-                </div>
-              ))}
-            </div>
-          )}
-
-          {saveError ? (
-            <div className="mt-3 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">
-              {saveError}
-            </div>
-          ) : null}
-
           {canManageAccesses ? (
-            <div className="mt-4 flex justify-start">
-              <button
-                type="button"
-                onClick={handleSave}
-                disabled={!isDirty || saving}
-                className={standardButtonClass}
-              >
+            <div className="flex flex-wrap items-center justify-end gap-3 border-t border-slate-200 bg-slate-50/70 px-5 py-3">
+              {saveError ? (
+                <span role="alert" className="text-sm text-red-700">
+                  {saveError}
+                </span>
+              ) : isDirty ? (
+                <span className="text-sm text-slate-500">Du har ulagrede endringer.</span>
+              ) : null}
+              <button type="button" onClick={handleSave} disabled={!isDirty || saving} className={standardButtonClass}>
                 {saving ? (
                   <>
                     <IconLoader2 className="h-4 w-4 animate-spin" />
@@ -367,60 +349,30 @@ function CompanyProfileCard({
           ) : null}
         </div>
       ) : null}
-    </section>
+    </GridCard>
   );
 }
 
-function ProfileRow({
-  icon,
-  label,
-  value,
-}: Omit<ProfileRowEntry, "key">) {
-  return (
-    <tr className="bg-white transition">
-      <ProfileRowCells icon={icon} label={label} value={value} />
-    </tr>
-  );
+const CLOSED_DIALOG: AccessDialogState = {
+  open: false,
+  loading: false,
+  error: null,
+  customerId: null,
+  customerName: "",
+  customer: null,
+  accesses: [],
+};
+
+function optional(value: string | null | undefined, className = "") {
+  return value?.trim() ? <span className={className}>{value}</span> : <GridMuted>-</GridMuted>;
 }
 
-function ProfileRowCells({
-  icon,
-  label,
-  value,
-  withDividerAfter = false,
-}: {
-  icon: React.ReactNode;
-  label: string;
-  value: string;
-  withDividerAfter?: boolean;
-}) {
-  const dividerClass = withDividerAfter ? "md:border-r md:border-slate-100" : "";
-  return (
-    <>
-      <th
-        scope="row"
-        className={`w-1/3 px-6 py-4 text-sm font-semibold text-slate-600 md:w-auto ${withDividerAfter ? "md:pr-8" : ""}`}
-      >
-        <div className="flex items-center gap-2 text-slate-600">
-          {icon}
-          <span>{label}</span>
-        </div>
-      </th>
-      <td className={`px-6 py-4 text-sm font-medium text-slate-900 ${dividerClass}`}>{value}</td>
-    </>
-  );
-}
-
-function chunkRows(rows: ProfileRowEntry[], chunkSize = 2) {
-  const pairs: ProfileRowEntry[][] = [];
-  for (let index = 0; index < rows.length; index += chunkSize) {
-    pairs.push(rows.slice(index, index + chunkSize));
-  }
-  return pairs;
-}
-
-function formatCompanyRole(role?: string | null) {
+function companyRoleLabel(role?: string | null) {
   if (role === "admin") return "Selskapsadmin";
   if (role === "user") return "Selskapsbruker";
-  return formatDisplay(role, "Ukjent");
+  return role?.trim() || "Ukjent";
+}
+
+function companyRoleTone(role?: string | null): GridTone {
+  return role === "admin" ? "amber" : "blue";
 }

@@ -43,6 +43,11 @@ type DataGridProps<T> = {
   pageSizeOptions?: number[];
   /** What the rows are called in the footer: "avtaler", "brukere"... */
   rowNoun?: string;
+  /**
+   * For a short list inside a card: the grid has no frame of its own, and the
+   * footer is left out while everything fits on one page.
+   */
+  embedded?: boolean;
 };
 
 const collator = new Intl.Collator("nb-NO", { numeric: true, sensitivity: "base" });
@@ -61,6 +66,7 @@ export default function DataGrid<T>({
   resetPageKey,
   pageSizeOptions = [25, 50, 100],
   rowNoun = "rader",
+  embedded = false,
 }: DataGridProps<T>) {
   const [sort, setSort] = useState<SortState>(defaultSort ?? null);
   const [pageSize, setPageSize] = useState(pageSizeOptions[0]);
@@ -104,8 +110,17 @@ export default function DataGrid<T>({
     );
   }
 
+  // Inside a card or popup the outer columns line up with its 20 px side padding.
+  const edgePadding = embedded ? "first:pl-5 last:pr-5" : "";
+
   return (
-    <div className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-[0_1px_2px_rgba(15,23,42,0.05)]">
+    <div
+      className={
+        embedded
+          ? "overflow-hidden bg-white"
+          : "overflow-hidden rounded-xl border border-slate-200 bg-white shadow-[0_1px_2px_rgba(15,23,42,0.05)]"
+      }
+    >
       {toolbar ? <div className="border-b border-slate-200 px-4 py-3">{toolbar}</div> : null}
 
       <div className="overflow-x-auto">
@@ -120,7 +135,7 @@ export default function DataGrid<T>({
                     key={column.id}
                     scope="col"
                     aria-sort={sorted === "asc" ? "ascending" : sorted === "desc" ? "descending" : undefined}
-                    className={`h-9 whitespace-nowrap border-b border-slate-200 px-4 text-[11px] font-semibold uppercase tracking-wider text-slate-500 ${
+                    className={`h-9 whitespace-nowrap border-b border-slate-200 px-4 text-[11px] font-semibold uppercase tracking-wider text-slate-500 ${edgePadding} ${
                       column.align === "right" ? "text-right" : "text-left"
                     }`}
                   >
@@ -168,7 +183,7 @@ export default function DataGrid<T>({
                   {columns.map((column, columnIndex) => (
                     <td
                       key={column.id}
-                      className={`h-11 px-4 py-1.5 align-middle ${column.align === "right" ? "text-right tabular-nums" : ""} ${
+                      className={`h-11 px-4 py-1.5 align-middle ${edgePadding} ${column.align === "right" ? "text-right tabular-nums" : ""} ${
                         column.className ?? ""
                       }`}
                       style={columnIndex === 0 && accent ? { boxShadow: `inset 3px 0 0 ${accent}` } : undefined}
@@ -181,7 +196,10 @@ export default function DataGrid<T>({
             })}
             {visibleRows.length === 0 ? (
               <tr>
-                <td colSpan={columns.length} className="px-4 py-14 text-center text-sm text-slate-500">
+                <td
+                  colSpan={columns.length}
+                  className={`px-4 text-center text-sm text-slate-500 ${embedded ? "py-6" : "py-14"}`}
+                >
                   {emptyMessage}
                 </td>
               </tr>
@@ -190,7 +208,8 @@ export default function DataGrid<T>({
         </table>
       </div>
 
-      <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-200 bg-slate-50/70 px-4 py-2 text-xs text-slate-600">
+      {embedded && sortedRows.length <= pageSizeOptions[0] ? null : (
+      <div className={`flex flex-wrap items-center justify-between gap-3 border-t border-slate-200 bg-slate-50/70 py-2 text-xs text-slate-600 ${embedded ? "px-5" : "px-4"}`}>
         <span className="tabular-nums">
           {sortedRows.length === 0
             ? `0 ${rowNoun}`
@@ -228,6 +247,7 @@ export default function DataGrid<T>({
           </div>
         </div>
       </div>
+      )}
     </div>
   );
 }

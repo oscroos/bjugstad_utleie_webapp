@@ -1,9 +1,32 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { IconChevronLeft, IconLoader2, IconX, IconTrash } from "@tabler/icons-react";
+import { IconLoader2, IconTrash } from "@tabler/icons-react";
+import { AGREEMENT_STATUS, AgreementDuration, AgreementMachines, AgreementStatusPill } from "@/components/AgreementParts";
+import DataGrid, { type GridColumn } from "@/components/DataGrid";
+import {
+  GRID_TONES,
+  GridAvatar,
+  GridFact,
+  GridFacts,
+  GridMuted,
+  GridPill,
+  gridLinkClass,
+  type GridTone,
+} from "@/components/DataGridParts";
+import {
+  DialogFrame,
+  DialogMessage,
+  DialogSection,
+  DialogTable,
+  type DialogBreadcrumb,
+} from "@/components/dialogs/DialogFrame";
+import { getAgreementDurationDays, getAgreementTiming } from "@/lib/agreement-status";
 import { destructiveIconButtonClass, standardButtonClass } from "@/lib/buttonStyles";
-import { formatDisplay, formatPhone, normalizePhone } from "@/lib/formatters";
+import { formatDate, formatPhone, normalizePhone } from "@/lib/formatters";
+
+// The popup for one customer: company details, contact persons, the customer's
+// rental agreements, and the portal users who have access to it.
 
 export type CustomerContactPerson = {
   contactPersonId: number;
@@ -93,7 +116,7 @@ export default function CustomerAccessDialog({
     name?: string | null;
     make?: string | null;
   }) => void;
-  breadcrumbs?: Array<{ label: string; onClick?: () => void }>;
+  breadcrumbs?: DialogBreadcrumb[];
 }) {
   const { open, loading, error, customer, accesses, customerId, customerName } = state;
   const [entries, setEntries] = useState<CustomerAccessEntry[]>(accesses);
@@ -314,437 +337,323 @@ export default function CustomerAccessDialog({
 
   if (!open) return null;
 
-  return (
-    <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-slate-900/40 px-4 py-8">
-      <div className="w-full max-w-5xl overflow-hidden rounded-2xl bg-white shadow-2xl ring-1 ring-slate-900/10">
-        <div className="flex items-start justify-between border-b border-slate-100 px-6 py-4">
-          <div className="flex items-start gap-3">
-            <div>
-              {breadcrumbs?.length ? (
-                <div className="mb-1 flex flex-wrap items-center gap-2 text-xs text-slate-400">
-                  <button
-                    type="button"
-                    onClick={onBack ?? onClose}
-                    className="flex h-6 w-6 cursor-pointer items-center justify-center rounded-full border border-slate-200 text-slate-500 transition hover:bg-slate-50 hover:text-slate-700"
-                    aria-label="Tilbake"
-                  >
-                    <IconChevronLeft className="h-3.5 w-3.5" />
-                  </button>
-                  {breadcrumbs.map((item, index) => (
-                    <div key={`${item.label}-${index}`} className="flex items-center gap-1">
-                      {item.onClick ? (
-                        <button
-                          type="button"
-                          onClick={item.onClick}
-                          className="cursor-pointer text-slate-400 transition hover:text-slate-600"
-                        >
-                          {item.label}
-                        </button>
-                      ) : (
-                        <span className="text-slate-500">{item.label}</span>
-                      )}
-                      {index < breadcrumbs.length - 1 ? <span>/</span> : null}
-                    </div>
-                  ))}
-                </div>
-              ) : null}
-              <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">Kunde</p>
-              <h2 className="text-2xl font-semibold text-slate-900">{customerName || "Kunde"}</h2>
-              {customerId ? <p className="text-sm text-slate-500">ID: {customerId}</p> : null}
-            </div>
-          </div>
+  const { canEditRoles, canRemoveUsers, canSave } = effectivePermissions;
+  const contactPersons = customer?.contactPersons ?? [];
+  const ready = !loading && !error;
+
+  const contactColumns: GridColumn<CustomerContactPerson>[] = [
+    {
+      id: "name",
+      header: "Navn",
+      sortValue: (person) => person.name ?? null,
+      className: "max-w-[20rem]",
+      cell: (person) => (
+        <span className="flex items-center gap-2.5">
+          <GridAvatar name={person.name} seed={String(person.contactPersonId)} />
+          <span className="truncate font-medium text-slate-900">{person.name?.trim() || "Ukjent navn"}</span>
+        </span>
+      ),
+    },
+    {
+      id: "phone",
+      header: "Telefon",
+      sortValue: (person) => person.telephoneNumber ?? null,
+      className: "whitespace-nowrap tabular-nums",
+      cell: (person) =>
+        person.telephoneNumber?.trim() ? (
+          formatPhone(normalizePhone(person.telephoneNumber) ?? person.telephoneNumber)
+        ) : (
+          <GridMuted>-</GridMuted>
+        ),
+    },
+    {
+      id: "email",
+      header: "E-post",
+      sortValue: (person) => person.email ?? null,
+      className: "max-w-[20rem]",
+      cell: (person) => text(person.email, "block truncate"),
+    },
+  ];
+
+  const agreementColumns: GridColumn<CustomerAgreementSummary>[] = [
+    {
+      id: "id",
+      header: "Avtale",
+      sortValue: (agreement) => agreement.id,
+      className: "whitespace-nowrap",
+      cell: (agreement) =>
+        onAgreementClick ? (
           <button
             type="button"
-            onClick={onClose}
-            className="cursor-pointer rounded-full p-2 text-slate-500 hover:bg-slate-100 hover:text-slate-700"
-            aria-label="Lukk dialog"
+            onClick={() => onAgreementClick(agreement)}
+            className={`${gridLinkClass} font-mono text-[12.5px] font-semibold`}
           >
-        <IconX className="h-5 w-5" />
+            {agreement.id}
           </button>
-        </div>
+        ) : (
+          <span className="font-mono text-[12.5px] font-semibold text-slate-900">{agreement.id}</span>
+        ),
+    },
+    {
+      id: "status",
+      header: "Status",
+      sortValue: (agreement) => AGREEMENT_STATUS[timingOf(agreement).status].label,
+      cell: (agreement) => <AgreementStatusPill status={timingOf(agreement).status} />,
+    },
+    {
+      id: "startDate",
+      header: "Start",
+      align: "right",
+      sortValue: (agreement) => toTimestamp(agreement.startDate),
+      className: "whitespace-nowrap",
+      cell: (agreement) => formatDate(agreement.startDate, { showTime: false }) ?? <GridMuted>-</GridMuted>,
+    },
+    {
+      id: "endDate",
+      header: "Slutt",
+      align: "right",
+      sortValue: (agreement) => toTimestamp(agreement.endDate),
+      className: "whitespace-nowrap",
+      cell: (agreement) => formatDate(agreement.endDate, { showTime: false }) ?? <GridMuted>Åpen</GridMuted>,
+    },
+    {
+      id: "duration",
+      header: "Varighet",
+      sortValue: (agreement) => getAgreementDurationDays(agreement.startDate, agreement.endDate),
+      className: "whitespace-nowrap",
+      cell: (agreement) => (
+        <AgreementDuration
+          timing={timingOf(agreement)}
+          durationDays={getAgreementDurationDays(agreement.startDate, agreement.endDate)}
+        />
+      ),
+    },
+    {
+      id: "machines",
+      header: "Maskiner",
+      sortValue: (agreement) => agreement.machines.length,
+      className: "min-w-[14rem]",
+      cell: (agreement) => (
+        <AgreementMachines
+          machines={agreement.machines}
+          keyPrefix={agreement.id}
+          onMachineClick={onMachineClick}
+          onMore={onAgreementClick ? () => onAgreementClick(agreement) : undefined}
+        />
+      ),
+    },
+  ];
 
-        <div className="space-y-5 px-6 py-5">
-          {loading ? (
-            <div className="flex items-center gap-3 rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm text-slate-600">
-              <IconLoader2 className="h-5 w-5 animate-spin text-blue-600" />
-              Laster kundeinformasjon og tilganger...
-            </div>
-          ) : error ? (
-            <div className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800">
-              {error}
-            </div>
-            ) : (
-              <>
-                <CustomerOverview customer={customer} />
-                <CustomerContactPersonsSection customer={customer} />
-                <CustomerAgreementsSection
-                  state={agreementsState}
-                  onAgreementClick={onAgreementClick}
-                onMachineClick={onMachineClick}
-              />
-              <CustomerAccessList
-                accesses={entries}
-                onToggleRole={toggleRole}
-                onRemove={removeEntry}
-                permissions={effectivePermissions}
-              />
-              {saveError ? (
-                <div className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">
-                  {saveError}
-                </div>
-              ) : null}
-              {effectivePermissions.canSave ? (
-                <div className="flex justify-start">
-                  <button
-                    type="button"
-                    onClick={handleSave}
-                    disabled={!isDirty || saving}
-                    className={standardButtonClass}
-                  >
-                    {saving ? (
-                      <>
-                        <IconLoader2 className="h-4 w-4 animate-spin" />
-                        Lagrer...
-                      </>
-                    ) : (
-                      "Lagre"
-                    )}
-                  </button>
-                </div>
-              ) : null}
-            </>
-          )}
-        </div>
-      </div>
-    </div>
-  );
-}
-
-function CustomerOverview({ customer }: { customer: CustomerDetails | null }) {
-  if (!customer) {
-    return (
-      <div className="rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm text-slate-600">
-        Fant ikke kundeinformasjon.
-      </div>
-    );
-  }
-
-  const addressLines = formatCustomerAddress(customer);
-
-  const infoRows = [
-    { label: "Kundenummer", value: formatCustomerNumber(customer.customerNumber) },
-    { label: "Org.nr", value: formatDisplay(customer.organizationNumber) },
-    { label: "Kontakt", value: formatDisplay(customer.contact) },
-    { label: "Telefon", value: formatPhone(customer.telephoneNumber) },
-    { label: "E-post", value: formatDisplay(customer.email) },
+  const accessColumns: GridColumn<CustomerAccessEntry>[] = [
+    {
+      id: "name",
+      header: "Bruker",
+      sortValue: (access) => access.name ?? null,
+      className: "max-w-[18rem]",
+      cell: (access) => (
+        <span className="flex items-center gap-2.5">
+          <GridAvatar name={access.name} seed={access.userId} />
+          <span className="truncate font-medium text-slate-900">{access.name?.trim() || "Ukjent bruker"}</span>
+        </span>
+      ),
+    },
+    {
+      id: "phone",
+      header: "Telefon",
+      sortValue: (access) => access.phone ?? null,
+      className: "whitespace-nowrap tabular-nums",
+      cell: (access) => (access.phone ? formatPhone(access.phone) : <GridMuted>-</GridMuted>),
+    },
+    {
+      id: "email",
+      header: "E-post",
+      sortValue: (access) => access.email ?? null,
+      className: "max-w-[18rem]",
+      cell: (access) => text(access.email, "block truncate"),
+    },
+    {
+      id: "role",
+      header: "Rolle",
+      sortValue: (access) => formatCompanyRole(access.role),
+      cell: (access) =>
+        canEditRoles ? (
+          <button
+            type="button"
+            onClick={() => toggleRole(access.userId)}
+            title="Klikk for å bytte mellom selskapsadmin og selskapsbruker"
+            className="cursor-pointer rounded-full transition hover:brightness-95"
+          >
+            <GridPill tone={companyRoleTone(access.role)}>{formatCompanyRole(access.role)}</GridPill>
+          </button>
+        ) : (
+          <GridPill tone={companyRoleTone(access.role)}>{formatCompanyRole(access.role)}</GridPill>
+        ),
+    },
+    ...(canRemoveUsers
+      ? [
+          {
+            id: "remove",
+            header: "",
+            align: "right",
+            className: "w-px",
+            cell: (access) => (
+              <button
+                type="button"
+                onClick={() => removeEntry(access.userId)}
+                className={destructiveIconButtonClass}
+                aria-label="Fjern"
+                title="Fjern"
+              >
+                <IconTrash className="h-4 w-4" />
+              </button>
+            ),
+          } satisfies GridColumn<CustomerAccessEntry>,
+        ]
+      : []),
   ];
 
   return (
-    <div className="rounded-xl border border-slate-200 bg-white px-4 py-3">
-      <h3 className="text-sm font-semibold text-slate-900">Generelt</h3>
-      <div className="mt-3 grid gap-4 sm:grid-cols-2 md:grid-cols-3">
-        {infoRows.map((row) => (
-          <div
-            key={row.label}
-            className="rounded-lg border border-slate-100 bg-slate-50 px-3 py-2 shadow-sm"
-          >
-            <p className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">
-              {row.label}
-            </p>
-            <p className="mt-1 text-sm font-medium text-slate-900">{row.value || "-"}</p>
+    <DialogFrame
+      kind="Kunde"
+      title={customerName || "Kunde"}
+      subtitle={customerId ? `ID ${customerId}` : null}
+      breadcrumbs={breadcrumbs}
+      onBack={onBack}
+      onClose={onClose}
+      footer={
+        ready && canSave ? (
+          <div className="ml-auto flex flex-wrap items-center gap-3">
+            {saveError ? (
+              <span role="alert" className="text-sm text-red-700">
+                {saveError}
+              </span>
+            ) : isDirty ? (
+              <span className="text-sm text-slate-500">Du har ulagrede endringer.</span>
+            ) : null}
+            <button type="button" onClick={handleSave} disabled={!isDirty || saving} className={standardButtonClass}>
+              {saving ? (
+                <>
+                  <IconLoader2 className="h-4 w-4 animate-spin" />
+                  Lagrer...
+                </>
+              ) : (
+                "Lagre"
+              )}
+            </button>
           </div>
-        ))}
-        <div className="rounded-lg border border-slate-100 bg-slate-50 px-3 py-2 shadow-sm sm:col-span-2 md:col-span-3">
-          <p className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">
-            Adresse
-          </p>
-          <div className="mt-1 space-y-0.5 text-sm font-medium text-slate-900">
-            {addressLines ? (
-              addressLines.map((line, index) => <div key={`address-${index}`}>{line}</div>)
+        ) : undefined
+      }
+    >
+      {loading ? (
+        <div className="pt-3">
+          <DialogMessage tone="loading">Laster kundeinformasjon og tilganger...</DialogMessage>
+        </div>
+      ) : error ? (
+        <div className="pt-3">
+          <DialogMessage tone="error">{error}</DialogMessage>
+        </div>
+      ) : (
+        <>
+          <DialogSection title="Generelt">
+            {customer ? (
+              <GridFacts>
+                <GridFact label="Kundenummer">{text(customer.customerNumber, "font-mono")}</GridFact>
+                <GridFact label="Org.nr.">{text(customer.organizationNumber, "font-mono")}</GridFact>
+                <GridFact label="Kontakt">{text(customer.contact)}</GridFact>
+                <GridFact label="Telefon">
+                  {customer.telephoneNumber?.trim() ? (
+                    <span className="tabular-nums">
+                      {formatPhone(normalizePhone(customer.telephoneNumber) ?? customer.telephoneNumber)}
+                    </span>
+                  ) : (
+                    <GridMuted>-</GridMuted>
+                  )}
+                </GridFact>
+                <GridFact label="E-post">{text(customer.email)}</GridFact>
+                <GridFact label="Adresse">{text(addressOf(customer))}</GridFact>
+              </GridFacts>
             ) : (
-              <span className="text-slate-500">Ikke oppgitt</span>
+              <DialogMessage>Fant ikke kundeinformasjon.</DialogMessage>
             )}
-          </div>
-        </div>
-      </div>
-    </div>
-  );
-}
+          </DialogSection>
 
-function CustomerContactPersonsSection({ customer }: { customer: CustomerDetails | null }) {
-  const contactPersons = customer?.contactPersons ?? [];
-  const contactListScrollable = contactPersons.length > 4;
+          <DialogSection title="Kontaktpersoner" count={contactPersons.length}>
+            {contactPersons.length === 0 ? (
+              <DialogMessage>Ingen kontaktpersoner registrert.</DialogMessage>
+            ) : (
+              <DialogTable>
+                <DataGrid
+                  embedded
+                  rows={contactPersons}
+                  columns={contactColumns}
+                  getRowId={(person) => String(person.contactPersonId)}
+                  pageSizeOptions={[5, 10, 25]}
+                  rowNoun="kontakter"
+                />
+              </DialogTable>
+            )}
+          </DialogSection>
 
-  return (
-    <div className="rounded-xl border border-slate-200 bg-white px-4 py-3">
-      <div className="flex items-center justify-between">
-        <h3 className="text-sm font-semibold text-slate-900">Kontaktpersoner</h3>
-        <span className="text-sm text-slate-500">
-          {contactPersons.length} kontakt{contactPersons.length === 1 ? "" : "er"}
-        </span>
-      </div>
+          <DialogSection
+            title="Tilknyttede leieavtaler"
+            count={agreementsState.status === "ready" ? agreementsState.agreements.length : undefined}
+          >
+            {agreementsState.status === "loading" || agreementsState.status === "idle" ? (
+              <DialogMessage tone="loading">Laster leieavtaler...</DialogMessage>
+            ) : agreementsState.status === "error" ? (
+              <DialogMessage tone="error">{agreementsState.error ?? "Kunne ikke hente leieavtaler"}</DialogMessage>
+            ) : agreementsState.agreements.length === 0 ? (
+              <DialogMessage>Ingen leieavtaler funnet for denne kunden.</DialogMessage>
+            ) : (
+              <DialogTable>
+                {/* No default sort: the list arrives with running agreements first, newest on top. */}
+                <DataGrid
+                  embedded
+                  rows={agreementsState.agreements}
+                  columns={agreementColumns}
+                  getRowId={(agreement) => agreement.id}
+                  rowAccent={(agreement) => GRID_TONES[AGREEMENT_STATUS[timingOf(agreement).status].tone].accent}
+                  pageSizeOptions={[5, 10, 25]}
+                  rowNoun="avtaler"
+                />
+              </DialogTable>
+            )}
+          </DialogSection>
 
-      {contactPersons.length === 0 ? (
-        <div className="mt-3 rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm text-slate-600">
-          Ingen kontaktpersoner registrert.
-        </div>
-      ) : (
-        <div
-          className={
-            contactListScrollable
-              ? "mt-3 max-h-64 space-y-3 overflow-y-auto pr-2"
-              : "mt-3 space-y-3"
-          }
-        >
-          {contactPersons.map((person) => (
-            <div key={person.contactPersonId} className="flex items-center gap-3">
-              <div className="flex min-w-0 flex-1 items-center justify-between gap-3 rounded-xl border border-slate-100 bg-slate-50 px-4 py-3 shadow-sm">
-                <div className="min-w-0">
-                  <div className="truncate text-sm font-semibold text-slate-900">
-                    {formatDisplay(person.name, "Ukjent navn")}
-                  </div>
-                  <div className="mt-0.5 flex flex-wrap items-center gap-2 text-xs text-slate-500">
-                    {person.telephoneNumber ? (
-                      <span>
-                        {formatPhone(normalizePhone(person.telephoneNumber) ?? person.telephoneNumber)}
-                      </span>
-                    ) : null}
-                    {formatDisplay(person.email) !== "-" ? (
-                      <>
-                        {person.telephoneNumber ? <span className="text-slate-300">&middot;</span> : null}
-                        <span className="truncate">{formatDisplay(person.email)}</span>
-                      </>
-                    ) : null}
-                  </div>
-                </div>
-              </div>
-            </div>
-          ))}
-        </div>
+          <DialogSection title="Brukertilganger" count={entries.length}>
+            {entries.length === 0 ? (
+              <DialogMessage>Ingen registrerte tilganger for denne kunden.</DialogMessage>
+            ) : (
+              <DialogTable>
+                <DataGrid
+                  embedded
+                  rows={entries}
+                  columns={accessColumns}
+                  getRowId={(access) => access.userId}
+                  pageSizeOptions={[10, 25, 50]}
+                  rowNoun="brukere"
+                />
+              </DialogTable>
+            )}
+          </DialogSection>
+        </>
       )}
-    </div>
+    </DialogFrame>
   );
 }
 
-function CustomerAccessList({
-  accesses,
-  onToggleRole,
-  onRemove,
-  permissions,
-}: {
-  accesses: CustomerAccessEntry[];
-  onToggleRole: (userId: string) => void;
-  onRemove: (userId: string) => void;
-  permissions: AccessPermissions;
-}) {
-  const { canEditRoles, canRemoveUsers } = permissions;
-
-  return (
-    <div className="rounded-xl border border-slate-200 bg-white px-4 py-3">
-      <div className="flex items-center justify-between">
-        <h3 className="text-sm font-semibold text-slate-900">Brukertilganger</h3>
-        <span className="text-sm text-slate-500">
-          {accesses.length} bruker{accesses.length === 1 ? "" : "e"}
-        </span>
-      </div>
-
-      {accesses.length === 0 ? (
-        <div className="mt-3 rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm text-slate-600">
-          Ingen registrerte tilganger for denne kunden.
-        </div>
-      ) : (
-        <div className="mt-3 space-y-3">
-          {accesses.map((access) => (
-            <div
-              key={access.userId}
-              className="flex items-center gap-3"
-            >
-              <div className="flex min-w-0 flex-1 items-center justify-between gap-3 rounded-xl border border-slate-100 bg-slate-50 px-4 py-3 shadow-sm">
-                <div className="min-w-0">
-                  <div className="truncate text-sm font-semibold text-slate-900">
-                    {access.name || "Ukjent bruker"}
-                  </div>
-                  <div className="mt-0.5 flex flex-wrap items-center gap-2 text-xs text-slate-500">
-                    <span>{formatPhone(access.phone)}</span>
-                    {access.email ? (
-                      <>
-                        <span className="text-slate-300">&middot;</span>
-                        <span className="truncate">{access.email}</span>
-                      </>
-                    ) : null}
-                  </div>
-                </div>
-                {canEditRoles ? (
-                  <button
-                    type="button"
-                    onClick={() => onToggleRole(access.userId)}
-                    className={`whitespace-nowrap rounded-full border px-3 py-1 text-xs font-semibold cursor-pointer ${access.role === "admin"
-                      ? "border-amber-200 bg-amber-50 text-amber-800"
-                      : "border-blue-200 bg-blue-50 text-blue-800"
-                      }`}
-                  >
-                    {formatCompanyRole(access.role)}
-                  </button>
-                ) : (
-                  <span
-                    className={`whitespace-nowrap rounded-full border px-3 py-1 text-xs font-semibold ${access.role === "admin"
-                      ? "border-amber-200 bg-amber-50 text-amber-800"
-                      : "border-blue-200 bg-blue-50 text-blue-800"
-                      }`}
-                  >
-                    {formatCompanyRole(access.role)}
-                  </span>
-                )}
-              </div>
-              {canRemoveUsers ? (
-                <button
-                  type="button"
-                  onClick={() => onRemove(access.userId)}
-                  className={destructiveIconButtonClass}
-                  aria-label="Fjern"
-                  title="Fjern"
-                >
-                  <IconTrash className="h-4 w-4" />
-                </button>
-              ) : null}
-            </div>
-          ))}
-        </div>
-      )}
-    </div>
-  );
+function timingOf(agreement: CustomerAgreementSummary) {
+  return getAgreementTiming(agreement.startDate, agreement.endDate);
 }
 
-function CustomerAgreementsSection({
-  state,
-  onAgreementClick,
-  onMachineClick,
-}: {
-  state: { status: "idle" | "loading" | "ready" | "error"; agreements: CustomerAgreementSummary[]; error: string | null };
-  onAgreementClick?: (agreement: CustomerAgreementSummary) => void;
-  onMachineClick?: (machine: {
-    id?: string | number | null;
-    name?: string | null;
-    make?: string | null;
-  }) => void;
-}) {
-  return (
-    <div className="rounded-xl border border-slate-200 bg-white px-4 py-3">
-      <h3 className="text-sm font-semibold text-slate-900">Tilknyttede leieavtaler</h3>
-      {state.status === "loading" ? (
-        <div className="mt-2 inline-flex items-center gap-2 text-xs text-slate-500">
-          <IconLoader2 className="h-4 w-4 animate-spin text-blue-600" />
-          Laster leieavtaler...
-        </div>
-      ) : state.status === "error" ? (
-        <p className="mt-1 text-xs text-slate-500">{state.error ?? "Kunne ikke hente leieavtaler"}</p>
-      ) : state.agreements.length === 0 ? (
-        <p className="mt-1 text-xs text-slate-500">Ingen leieavtaler funnet for denne kunden.</p>
-      ) : (
-        <div className={state.agreements.length > 4 ? "mt-3 max-h-[14rem] overflow-y-auto pr-2" : "mt-3"}>
-          <table className="min-w-full border-separate border-spacing-y-0 text-sm">
-              <thead className="text-left text-[11px] font-semibold uppercase tracking-wide text-slate-500">
-                <tr>
-                  <th className="px-3 py-2">Leieavtale</th>
-                  <th className="px-3 py-2">Maskiner</th>
-                  <th className="py-2 pr-0.5 text-right">Startdato</th>
-                  <th className="w-px px-1 py-2" aria-label="Varighet" />
-                  <th className="py-2 pl-0.5 text-left">Sluttdato</th>
-                </tr>
-              </thead>
-              <tbody>
-                {state.agreements.map((agreement) => (
-                  <tr key={agreement.id}>
-                    <td className="border-b border-slate-100 bg-white px-3 py-3 text-slate-900">
-                      <button
-                        type="button"
-                        onClick={() => onAgreementClick?.(agreement)}
-                        className={`inline-flex max-w-full items-center rounded-full border border-blue-200 bg-blue-50 px-3 py-1 text-left text-xs font-medium text-blue-800 ${onAgreementClick ? "cursor-pointer" : "cursor-default"}`}
-                        disabled={!onAgreementClick}
-                      >
-                        <span className="truncate font-semibold">{agreement.id}</span>
-                      </button>
-                    </td>
-                    <td className="border-b border-slate-100 bg-white px-3 py-3">
-                      <div className="flex flex-wrap gap-2">
-                        {agreement.machines.length ? (
-                          agreement.machines.map((machine, index) => (
-                            <button
-                              key={`${agreement.id}-machine-${machine.id ?? "unknown"}-${index}`}
-                              type="button"
-                              onClick={() => onMachineClick?.(machine)}
-                              className={`inline-flex max-w-full items-center rounded-full border border-blue-200 bg-blue-50 px-3 py-1 text-xs font-medium text-blue-800 ${onMachineClick ? "cursor-pointer" : "cursor-default"}`}
-                              disabled={!onMachineClick}
-                            >
-                              <span className="truncate font-semibold">
-                                {machine.name?.trim() || (machine.id ? `Maskin ${machine.id}` : "Maskin")}
-                              </span>
-                            </button>
-                          ))
-                        ) : (
-                          <span className="text-slate-500">Ingen maskiner</span>
-                        )}
-                      </div>
-                    </td>
-                  <td className="border-b border-slate-100 bg-white py-3 pr-0.5 text-right text-slate-700 whitespace-nowrap">
-                    {formatDateOnly(agreement.startDate)}
-                  </td>
-                  <td className="w-px border-b border-slate-100 bg-white px-1 py-3">
-                    <AgreementDurationIndicator
-                      startDate={agreement.startDate}
-                      endDate={agreement.endDate}
-                      isActive={agreement.isActive}
-                    />
-                  </td>
-                  <td className="border-b border-slate-100 bg-white py-3 pl-0.5 text-left text-slate-700 whitespace-nowrap">
-                    {agreement.endDate ? (
-                      <div className="flex flex-wrap items-center gap-2">
-                        <span>{formatDateOnly(agreement.endDate)}</span>
-                        {agreement.isActive ? (
-                          <span className="inline-flex items-center rounded-full bg-emerald-50 px-2 py-1 text-[11px] font-semibold text-emerald-700 ring-1 ring-emerald-100">
-                            Aktiv
-                          </span>
-                        ) : null}
-                      </div>
-                    ) : agreement.isActive ? (
-                      <span className="inline-flex items-center rounded-full bg-emerald-50 px-2 py-1 text-[11px] font-semibold text-emerald-700 ring-1 ring-emerald-100">
-                        Aktiv
-                      </span>
-                    ) : (
-                      <span>-</span>
-                    )}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      )}
-    </div>
-  );
+function text(value: string | number | null | undefined, className = "") {
+  const shown = value === null || value === undefined ? "" : String(value).trim();
+  return shown ? <span className={className}>{shown}</span> : <GridMuted>-</GridMuted>;
 }
 
-function formatCustomerAddress(customer: Pick<CustomerDetails, "address" | "postalCode" | "city">) {
-  const lines: string[] = [];
-  if (customer.address) {
-    lines.push(customer.address);
-  }
-
-  const postalCity = [customer.postalCode, customer.city]
-    .map((value) => value?.trim())
-    .filter(Boolean)
-    .join(" ");
-
-  if (postalCity) {
-    lines.push(postalCity);
-  }
-
-  return lines.length ? lines : undefined;
-}
-
-function formatCustomerNumber(value?: number | null) {
-  if (value === null || value === undefined) return "-";
-  return value.toString();
+function addressOf(customer: Pick<CustomerDetails, "address" | "postalCode" | "city">) {
+  const postalCity = [customer.postalCode?.trim(), customer.city?.trim()].filter(Boolean).join(" ");
+  return [customer.address?.trim(), postalCity].filter(Boolean).join(", ");
 }
 
 function formatCompanyRole(role: string) {
@@ -758,6 +667,10 @@ function formatCompanyRole(role: string) {
   }
 }
 
+function companyRoleTone(role: string): GridTone {
+  return role === "admin" ? "amber" : "blue";
+}
+
 function compareCustomerAgreements(a: CustomerAgreementSummary, b: CustomerAgreementSummary) {
   if (a.isActive !== b.isActive) return a.isActive ? -1 : 1;
   const byStart = (toTimestamp(b.startDate) ?? 0) - (toTimestamp(a.startDate) ?? 0);
@@ -769,74 +682,4 @@ function toTimestamp(value?: string | Date | null) {
   if (!value) return null;
   const date = value instanceof Date ? value : new Date(value);
   return Number.isNaN(date.getTime()) ? null : date.getTime();
-}
-
-function formatDateOnly(value?: string | Date | null) {
-  if (!value) return "-";
-  const date = value instanceof Date ? value : new Date(value);
-  if (Number.isNaN(date.getTime())) return "-";
-  const pad = (n: number) => n.toString().padStart(2, "0");
-  return `${pad(date.getDate())}.${pad(date.getMonth() + 1)}.${date.getFullYear()}`;
-}
-
-function formatAgreementDuration(
-  startDate?: string | Date | null,
-  endDate?: string | Date | null,
-  isActive?: boolean,
-) {
-  if (!startDate) return null;
-
-  const start = startDate instanceof Date ? startDate : new Date(startDate);
-  const end = endDate
-    ? endDate instanceof Date
-      ? endDate
-      : new Date(endDate)
-    : isActive
-      ? new Date()
-      : null;
-
-  if (Number.isNaN(start.getTime()) || !end || Number.isNaN(end.getTime())) return null;
-
-  const startOfDay = new Date(start.getFullYear(), start.getMonth(), start.getDate());
-  const endOfDay = new Date(end.getFullYear(), end.getMonth(), end.getDate());
-  const millisecondsPerDay = 24 * 60 * 60 * 1000;
-  const diffInDays = Math.max(
-    0,
-    Math.round((endOfDay.getTime() - startOfDay.getTime()) / millisecondsPerDay),
-  );
-
-  const suffix = endDate ? "" : isActive ? "+" : "";
-  return `-> ${diffInDays}${suffix} ${diffInDays === 1 ? "dag" : "dager"}`;
-}
-
-function AgreementDurationIndicator({
-  startDate,
-  endDate,
-  isActive,
-}: {
-  startDate?: string | Date | null;
-  endDate?: string | Date | null;
-  isActive?: boolean;
-}) {
-  const label = formatAgreementDuration(startDate, endDate, isActive);
-  const hasDuration = Boolean(label);
-  const durationLabel = label?.replace("-> ", "") ?? "";
-
-  return (
-    <div className="flex justify-center">
-      {hasDuration ? (
-        <div className="flex w-[5.5rem] items-center gap-0 text-slate-400">
-          <div className="h-px w-2.5 bg-slate-200" />
-          <div className="w-[4.1rem] shrink-0 rounded-full border border-slate-100 bg-white px-1.5 py-0.5 text-[10px] font-medium text-slate-500">
-            <span className="block truncate text-center">{durationLabel}</span>
-          </div>
-          <div className="relative h-px w-2.5 bg-slate-200">
-            <span className="absolute -right-px -top-[2px] h-0 w-0 border-b-[3px] border-l-[5px] border-t-[3px] border-b-transparent border-l-slate-200 border-t-transparent" />
-          </div>
-        </div>
-      ) : (
-        <span />
-      )}
-    </div>
-  );
 }

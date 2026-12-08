@@ -2,27 +2,23 @@
 
 import { useMemo, useState } from "react";
 import DataGrid, { type GridColumn } from "@/components/DataGrid";
+import { AGREEMENT_STATUS, AgreementDuration, AgreementMachines, AgreementStatusPill } from "@/components/AgreementParts";
 import {
   GRID_TONES,
-  GridChip,
-  GridCount,
   GridFigure,
   GridFigures,
-  GridMore,
   GridMuted,
-  GridPill,
   GridSearch,
   GridSegments,
   GridToolbar,
   gridLinkClass,
   matchesSearch,
   searchTextOf,
-  type GridTone,
 } from "@/components/DataGridParts";
 import DialogFlowHost, { type DialogAgreementInput } from "@/components/dialogs/DialogFlowHost";
 import {
   ENDING_SOON_DAYS,
-  formatDayCount,
+  getAgreementDurationDays,
   getAgreementTiming,
   type AgreementStatus,
   type AgreementTiming,
@@ -51,13 +47,6 @@ type Row = {
 /** The status filter above the grid. "current" is everything that runs today. */
 type View = "current" | "ending" | "upcoming" | "ended" | "all";
 
-const STATUS: Record<AgreementStatus, { label: string; tone: GridTone }> = {
-  ACTIVE: { label: "Aktiv", tone: "emerald" },
-  ENDING: { label: "Utløper snart", tone: "amber" },
-  UPCOMING: { label: "Ikke startet", tone: "sky" },
-  ENDED: { label: "Avsluttet", tone: "slate" },
-};
-
 const VIEW_MATCH: Record<View, (status: AgreementStatus) => boolean> = {
   current: (status) => status === "ACTIVE" || status === "ENDING",
   ending: (status) => status === "ENDING",
@@ -74,7 +63,6 @@ const VIEW_LABELS: Array<{ value: View; label: string }> = [
   { value: "all", label: "Alle" },
 ];
 
-const DAY_MS = 24 * 60 * 60 * 1000;
 const numberFormat = new Intl.NumberFormat("nb-NO");
 
 export default function AgreementsExplorer({
@@ -93,14 +81,13 @@ export default function AgreementsExplorer({
       const machines = agreement.machines ?? [];
       const startTime = toTime(agreement.startDate);
       const endTime = toTime(agreement.endDate);
-      const until = endTime !== null && endTime < now.getTime() ? endTime : now.getTime();
       return {
         agreement,
         key: `${agreement.id ?? "avtale"}-${index}`,
         timing: getAgreementTiming(agreement.startDate, agreement.endDate, now),
         startTime,
         endTime,
-        durationDays: startTime !== null && startTime <= until ? Math.floor((until - startTime) / DAY_MS) : null,
+        durationDays: getAgreementDurationDays(agreement.startDate, agreement.endDate, now),
         machineCount: machines.length,
         searchText: searchTextOf([
           agreement.id,
@@ -175,8 +162,8 @@ export default function AgreementsExplorer({
           {
             id: "status",
             header: "Status",
-            sortValue: (row) => STATUS[row.timing.status].label,
-            cell: (row) => <GridPill tone={STATUS[row.timing.status].tone}>{STATUS[row.timing.status].label}</GridPill>,
+            sortValue: (row) => AGREEMENT_STATUS[row.timing.status].label,
+            cell: (row) => <AgreementStatusPill status={row.timing.status} />,
           },
           {
             id: "startDate",
@@ -199,39 +186,23 @@ export default function AgreementsExplorer({
             header: "Varighet",
             sortValue: (row) => row.durationDays,
             className: "whitespace-nowrap",
-            cell: (row) => <Duration timing={row.timing} durationDays={row.durationDays} />,
+            cell: (row) => <AgreementDuration timing={row.timing} durationDays={row.durationDays} />,
           },
           {
             id: "machines",
             header: "Maskiner",
             sortValue: (row) => row.machineCount,
             className: "min-w-[14rem]",
-            cell: (row) => {
-              const machines = row.agreement.machines ?? [];
-              if (machines.length === 0) return <GridMuted>Ingen</GridMuted>;
-              const shown = machines.slice(0, 2);
-              return (
-                <div className="flex items-center gap-1.5">
-                  <GridCount value={machines.length} />
-                  {shown.map((machine, index) => (
-                    <GridChip
-                      key={`${row.key}-${machine?.id ?? index}-${index}`}
-                      label={machine?.name?.trim() || (machine?.id !== undefined ? `Maskin ${machine.id}` : "Maskin")}
-                      onClick={() =>
-                        void openMachine(machine, row.agreement.customer?.name ?? null, row.agreement.customer?.id ?? null)
-                      }
-                    />
-                  ))}
-                  {machines.length > shown.length ? (
-                    <GridMore
-                      count={machines.length - shown.length}
-                      title="Se alle maskinene på avtalen"
-                      onClick={() => openAgreement(row.agreement)}
-                    />
-                  ) : null}
-                </div>
-              );
-            },
+            cell: (row) => (
+              <AgreementMachines
+                machines={row.agreement.machines ?? []}
+                keyPrefix={row.key}
+                onMachineClick={(machine) =>
+                  void openMachine(machine, row.agreement.customer?.name ?? null, row.agreement.customer?.id ?? null)
+                }
+                onMore={() => openAgreement(row.agreement)}
+              />
+            ),
           },
           {
             id: "project",
@@ -301,7 +272,7 @@ export default function AgreementsExplorer({
               columns={columns}
               getRowId={(row) => row.key}
               defaultSort={{ columnId: "startDate", direction: "desc" }}
-              rowAccent={(row) => GRID_TONES[STATUS[row.timing.status].tone].accent}
+              rowAccent={(row) => GRID_TONES[AGREEMENT_STATUS[row.timing.status].tone].accent}
               resetPageKey={`${view}|${search}`}
               rowNoun="avtaler"
               emptyMessage={
@@ -332,46 +303,6 @@ export default function AgreementsExplorer({
         );
       }}
     </DialogFlowHost>
-  );
-}
-
-/**
- * How long the agreement has run. Most agreements have no end date, so the time
- * since the start is the figure that is always there; agreements with an end
- * date also get a bar for the share of the period used and the days left.
- */
-function Duration({ timing, durationDays }: { timing: AgreementTiming; durationDays: number | null }) {
-  if (timing.status === "UPCOMING") {
-    return (
-      <span className="text-sky-700">
-        {timing.daysUntilStart !== null ? `starter om ${formatDayCount(timing.daysUntilStart)}` : "-"}
-      </span>
-    );
-  }
-
-  const ran = durationDays === null ? null : formatDayCount(durationDays);
-  if (timing.status === "ENDED") {
-    return ran ? <span className="tabular-nums text-slate-500">{ran}</span> : <GridMuted>-</GridMuted>;
-  }
-  if (timing.daysLeft === null) {
-    return ran ? <span className="tabular-nums text-slate-700">{ran}</span> : <GridMuted>-</GridMuted>;
-  }
-
-  return (
-    <span
-      className="inline-flex items-center gap-2"
-      title={`Har løpt i ${ran ?? "ukjent tid"}. ${numberFormat.format(timing.daysLeft)} ${timing.daysLeft === 1 ? "dag" : "dager"} igjen.`}
-    >
-      <span className="h-1.5 w-16 overflow-hidden rounded-full bg-slate-100">
-        <span
-          className={`block h-full rounded-full ${GRID_TONES[STATUS[timing.status].tone].bar}`}
-          style={{ width: `${Math.round((timing.progress ?? 0) * 100)}%` }}
-        />
-      </span>
-      <span className={`tabular-nums ${timing.status === "ENDING" ? "font-semibold text-amber-700" : "text-slate-700"}`}>
-        {formatDayCount(timing.daysLeft)} igjen
-      </span>
-    </span>
   );
 }
 

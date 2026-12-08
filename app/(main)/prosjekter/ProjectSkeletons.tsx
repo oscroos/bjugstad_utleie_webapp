@@ -30,7 +30,7 @@ export function ProjectWorkspaceSkeleton() {
       </header>
 
       <div className="flex gap-2 border-b border-slate-200 pb-3">
-        {[28, 32, 40, 28].map((width, index) => (
+        {[28, 32, 40, 28, 36].map((width, index) => (
           <div key={index} className="h-6 rounded bg-slate-100" style={{ width: `${width * 4}px` }} />
         ))}
       </div>

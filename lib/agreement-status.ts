@@ -60,6 +60,19 @@ export function getAgreementTiming(
   };
 }
 
+/** Whole days the agreement has run: from its start until now, or until its end if it has ended. */
+export function getAgreementDurationDays(
+  startDate: string | Date | null | undefined,
+  endDate: string | Date | null | undefined,
+  now: Date = new Date(),
+): number | null {
+  const start = toTime(startDate);
+  const end = toTime(endDate);
+  const today = now.getTime();
+  const until = end !== null && end < today ? end : today;
+  return start !== null && start <= until ? Math.floor((until - start) / DAY_MS) : null;
+}
+
 /** "12 d", "5 mnd", "2 år": a short length of time for tight table cells. */
 export function formatDayCount(days: number): string {
   if (days < 60) return `${days} d`;

@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import { IconCheck, IconLoader2, IconPlus, IconX, IconTrash } from "@tabler/icons-react";
-import { destructiveIconButtonClass, standardButtonClass } from "@/lib/buttonStyles";
+import { destructiveIconButtonClass, secondaryButtonClass, standardButtonClass } from "@/lib/buttonStyles";
 import {
   CLIENT_TYPE_LABELS,
   CONTRACT_TYPE_LABELS,
@@ -81,6 +81,15 @@ export type ProjectSetupSection = "info" | "contract" | "kpis" | "fields" | "mas
 
 export const ALL_PROJECT_SETUP_SECTIONS: ProjectSetupSection[] = ["info", "contract", "kpis", "fields", "masses"];
 
+/** The heading of each part of the form. Also shown by the edit overlay while the form is loading. */
+export const PROJECT_SETUP_SECTION_TITLES: Record<ProjectSetupSection, string> = {
+  info: "Prosjektinformasjon",
+  contract: "Kontrakt og byggherre",
+  kpis: "Kontraktsmål",
+  fields: "Egendefinerte felt",
+  masses: "Masseoppsett",
+};
+
 type ProjectSetupFormProps = {
   mode: "create" | "edit";
   customers: ProjectSetupCustomer[];
@@ -157,14 +166,20 @@ const FIELD_TYPE_LABELS: Record<FieldTypeValue, string> = {
   BOOLEAN: "Ja/nei",
 };
 
-const inputClass =
-  "h-10 w-full rounded-lg border border-slate-300 bg-white px-3 text-sm shadow-sm focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-500/30 disabled:bg-slate-50 disabled:text-slate-500";
+// A field's label is small and in capitals, as on the popups. The field sits inside the
+// label, so it sets its own text style back to normal.
+const labelClass = "block text-[11px] font-semibold uppercase tracking-wider text-slate-500";
+const fieldTextClass = "text-[13px] font-normal normal-case tracking-normal text-slate-900";
 
-const textareaClass =
-  "min-h-24 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm shadow-sm focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-500/30";
+const inputClass = `h-9 w-full rounded-lg border border-slate-300 bg-white px-2.5 ${fieldTextClass} shadow-sm focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-500/20 disabled:bg-slate-50 disabled:text-slate-500`;
 
-const secondaryButtonClass =
-  "cursor-pointer inline-flex items-center justify-center gap-2 rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-semibold text-slate-700 shadow-sm transition hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50";
+const textareaClass = `min-h-24 w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 leading-5 ${fieldTextClass} shadow-sm focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-500/20`;
+
+// The two tables (contract goals, mass types) use the same cells as the tables elsewhere.
+const tableClass = "min-w-full border-collapse text-[13px] leading-5 text-slate-700";
+const headCellClass =
+  "h-9 whitespace-nowrap border-b border-slate-200 px-2 text-left text-[11px] font-semibold uppercase tracking-wider text-slate-500 first:pl-5 last:pr-5";
+const cellClass = "border-b border-slate-100 px-2 py-1.5 align-middle first:pl-5 last:pr-5";
 
 export default function ProjectSetupForm({
   mode,
@@ -179,6 +194,10 @@ export default function ProjectSetupForm({
   stickyFooter = false,
 }: ProjectSetupFormProps) {
   const router = useRouter();
+  // In the overlay the parts are cards on a grey background, as in the detail popups.
+  const sectionClass = `overflow-hidden ${
+    stickyFooter ? "rounded-lg" : "rounded-xl"
+  } border border-slate-200 bg-white shadow-[0_1px_2px_rgba(15,23,42,0.05)]`;
   const visible: Record<ProjectSetupSection, boolean> = {
     info: sections.includes("info"),
     contract: sections.includes("contract"),
@@ -437,16 +456,16 @@ export default function ProjectSetupForm({
   }
 
   return (
-    <form onSubmit={submit} className={stickyFooter ? "flex min-h-0 flex-1 flex-col" : "space-y-6"}>
+    <form onSubmit={submit} className={stickyFooter ? "flex min-h-0 flex-1 flex-col" : "space-y-4"}>
       {/* In an overlay only this part scrolls; the buttons below it stay put. */}
-      <div className={stickyFooter ? "min-h-0 flex-1 space-y-6 overflow-y-auto p-6" : "space-y-6"}>
+      <div className={stickyFooter ? "min-h-0 flex-1 space-y-3 overflow-y-auto overscroll-contain bg-slate-100 p-4" : "space-y-4"}>
         {visible.info ? (
-          <section className="rounded-2xl border border-slate-200 bg-white shadow-sm">
-            <div className="border-b border-slate-100 px-6 py-4">
-              <h2 className="text-xl font-semibold text-slate-900">Prosjektinformasjon</h2>
+          <section className={sectionClass}>
+            <div className="flex min-h-11 items-center border-b border-slate-200 px-5 py-2">
+              <h2 className="text-sm font-semibold text-slate-900">{PROJECT_SETUP_SECTION_TITLES.info}</h2>
             </div>
-            <div className="grid gap-4 p-6 md:grid-cols-2">
-              <label className="text-sm font-medium text-slate-700">
+            <div className="grid gap-x-4 gap-y-3 px-5 py-4 md:grid-cols-2">
+              <label className={labelClass}>
                 Kunde
                 <select
                   value={form.customerId}
@@ -463,7 +482,7 @@ export default function ProjectSetupForm({
                   ))}
                 </select>
               </label>
-              <label className="text-sm font-medium text-slate-700">
+              <label className={labelClass}>
                 Prosjektnummer
                 <input
                   value={form.projectNumber}
@@ -473,7 +492,7 @@ export default function ProjectSetupForm({
                   className={`${inputClass} mt-1`}
                 />
               </label>
-              <label className="text-sm font-medium text-slate-700 md:col-span-2">
+              <label className={`${labelClass} md:col-span-2`}>
                 Prosjektnavn
                 <input
                   value={form.name}
@@ -482,7 +501,7 @@ export default function ProjectSetupForm({
                   className={`${inputClass} mt-1`}
                 />
               </label>
-              <label className="text-sm font-medium text-slate-700 md:col-span-2">
+              <label className={`${labelClass} md:col-span-2`}>
                 Beskrivelse
                 <textarea
                   value={form.description}
@@ -490,7 +509,7 @@ export default function ProjectSetupForm({
                   className={`${textareaClass} mt-1`}
                 />
               </label>
-              <label className="text-sm font-medium text-slate-700">
+              <label className={labelClass}>
                 Adresse
                 <input
                   value={form.addressLine}
@@ -498,7 +517,7 @@ export default function ProjectSetupForm({
                   className={`${inputClass} mt-1`}
                 />
               </label>
-              <label className="text-sm font-medium text-slate-700">
+              <label className={labelClass}>
                 Postnummer
                 <input
                   value={form.postalCode}
@@ -506,7 +525,7 @@ export default function ProjectSetupForm({
                   className={`${inputClass} mt-1`}
                 />
               </label>
-              <label className="text-sm font-medium text-slate-700">
+              <label className={labelClass}>
                 Sted
                 <input
                   value={form.city}
@@ -514,7 +533,7 @@ export default function ProjectSetupForm({
                   className={`${inputClass} mt-1`}
                 />
               </label>
-              <label className="text-sm font-medium text-slate-700">
+              <label className={labelClass}>
                 Status
                 <select
                   value={form.status}
@@ -528,8 +547,8 @@ export default function ProjectSetupForm({
                   ))}
                 </select>
               </label>
-              <div className="grid gap-4 md:col-span-2 sm:grid-cols-2">
-                <label className="text-sm font-medium text-slate-700">
+              <div className="grid gap-x-4 gap-y-3 md:col-span-2 sm:grid-cols-2">
+                <label className={labelClass}>
                   Startdato
                   <input
                     type="date"
@@ -538,7 +557,7 @@ export default function ProjectSetupForm({
                     className={`${inputClass} mt-1`}
                   />
                 </label>
-                <label className="text-sm font-medium text-slate-700">
+                <label className={labelClass}>
                   Sluttdato
                   <input
                     type="date"
@@ -553,12 +572,12 @@ export default function ProjectSetupForm({
         ) : null}
 
         {visible.contract ? (
-          <section className="rounded-2xl border border-slate-200 bg-white shadow-sm">
-            <div className="border-b border-slate-100 px-6 py-4">
-              <h2 className="text-xl font-semibold text-slate-900">Kontrakt og byggherre</h2>
+          <section className={sectionClass}>
+            <div className="flex min-h-11 items-center border-b border-slate-200 px-5 py-2">
+              <h2 className="text-sm font-semibold text-slate-900">{PROJECT_SETUP_SECTION_TITLES.contract}</h2>
             </div>
-            <div className="grid gap-4 p-6 md:grid-cols-2">
-              <label className="text-sm font-medium text-slate-700">
+            <div className="grid gap-x-4 gap-y-3 px-5 py-4 md:grid-cols-2">
+              <label className={labelClass}>
                 Kontraktstype
                 <select
                   value={form.contractType}
@@ -573,7 +592,7 @@ export default function ProjectSetupForm({
                   ))}
                 </select>
               </label>
-              <label className="text-sm font-medium text-slate-700">
+              <label className={labelClass}>
                 Kontraktsstørrelse NOK
                 <input
                   value={form.contractSizeNok}
@@ -582,7 +601,7 @@ export default function ProjectSetupForm({
                   className={`${inputClass} mt-1`}
                 />
               </label>
-              <label className="text-sm font-medium text-slate-700">
+              <label className={labelClass}>
                 Byggherretype
                 <select
                   value={form.clientType}
@@ -597,7 +616,7 @@ export default function ProjectSetupForm({
                   ))}
                 </select>
               </label>
-              <label className="text-sm font-medium text-slate-700">
+              <label className={labelClass}>
                 Byggherre
                 <input
                   value={form.clientName}
@@ -605,7 +624,7 @@ export default function ProjectSetupForm({
                   className={`${inputClass} mt-1`}
                 />
               </label>
-              <label className="text-sm font-medium text-slate-700">
+              <label className={labelClass}>
                 Byggherreadresse
                 <input
                   value={form.clientAddress}
@@ -613,7 +632,7 @@ export default function ProjectSetupForm({
                   className={`${inputClass} mt-1`}
                 />
               </label>
-              <label className="text-sm font-medium text-slate-700">
+              <label className={labelClass}>
                 Byggherre e-post
                 <input
                   type="email"
@@ -622,7 +641,7 @@ export default function ProjectSetupForm({
                   className={`${inputClass} mt-1`}
                 />
               </label>
-              <label className="text-sm font-medium text-slate-700">
+              <label className={labelClass}>
                 Kontaktperson
                 <input
                   value={form.clientContactName}
@@ -630,7 +649,7 @@ export default function ProjectSetupForm({
                   className={`${inputClass} mt-1`}
                 />
               </label>
-              <label className="text-sm font-medium text-slate-700">
+              <label className={labelClass}>
                 Kontakt e-post
                 <input
                   type="email"
@@ -639,7 +658,7 @@ export default function ProjectSetupForm({
                   className={`${inputClass} mt-1`}
                 />
               </label>
-              <label className="text-sm font-medium text-slate-700">
+              <label className={labelClass}>
                 Kontakt telefon
                 <input
                   value={form.clientContactPhone}
@@ -652,35 +671,35 @@ export default function ProjectSetupForm({
         ) : null}
 
         {visible.kpis ? (
-          <section className="rounded-2xl border border-slate-200 bg-white shadow-sm">
-            <div className="border-b border-slate-100 px-6 py-4">
-              <h2 className="text-xl font-semibold text-slate-900">Kontraktsmål</h2>
+          <section className={sectionClass}>
+            <div className="flex min-h-11 items-center border-b border-slate-200 px-5 py-2">
+              <h2 className="text-sm font-semibold text-slate-900">{PROJECT_SETUP_SECTION_TITLES.kpis}</h2>
             </div>
             <div className="overflow-x-auto">
-              <table className="min-w-full divide-y divide-slate-100 text-sm">
-                <thead className="bg-slate-50 text-left text-xs font-semibold uppercase tracking-wide text-slate-500">
+              <table className={tableClass}>
+                <thead className="bg-slate-50">
                   <tr>
-                    <th className="px-6 py-3">Type</th>
-                    <th className="px-4 py-3">Navn</th>
-                    <th className="px-4 py-3">Målverdi</th>
-                    <th className="px-4 py-3">Målt verdi</th>
-                    <th className="px-4 py-3">Enhet</th>
-                    <th className="px-4 py-3">Kontraktspunkt</th>
+                    <th scope="col" className={headCellClass}>Type</th>
+                    <th scope="col" className={headCellClass}>Navn</th>
+                    <th scope="col" className={headCellClass}>Målverdi</th>
+                    <th scope="col" className={headCellClass}>Målt verdi</th>
+                    <th scope="col" className={headCellClass}>Enhet</th>
+                    <th scope="col" className={headCellClass}>Kontraktspunkt</th>
                     {/* The remove column needs no heading. */}
-                    <th className="w-px px-4 py-3" aria-label="Fjern" />
+                    <th scope="col" className={`${headCellClass} w-px`} aria-label="Fjern" />
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-slate-100 bg-white">
+                <tbody>
                   {kpis.length === 0 ? (
                     <tr>
-                      <td colSpan={7} className="px-6 py-8 text-center text-slate-500">
+                      <td colSpan={7} className="border-b border-slate-100 px-5 py-6 text-center text-slate-500">
                         Ingen kontraktsmål er lagt inn.
                       </td>
                     </tr>
                   ) : (
                     kpis.map((kpi) => (
                       <tr key={kpi.id}>
-                        <td className="min-w-44 px-6 py-3">
+                        <td className={`${cellClass} min-w-44`}>
                           <select
                             value={kpi.metric}
                             onChange={(event) => setKpiMetric(kpi.id, event.target.value as KpiMetricValue)}
@@ -693,14 +712,14 @@ export default function ProjectSetupForm({
                             ))}
                           </select>
                         </td>
-                        <td className="min-w-48 px-4 py-3">
+                        <td className={`${cellClass} min-w-48`}>
                           <input
                             value={kpi.label}
                             onChange={(event) => setKpiValue(kpi.id, { label: event.target.value })}
                             className={inputClass}
                           />
                         </td>
-                        <td className="min-w-32 px-4 py-3">
+                        <td className={`${cellClass} min-w-32`}>
                           <input
                             value={kpi.targetValue}
                             onChange={(event) => setKpiValue(kpi.id, { targetValue: event.target.value })}
@@ -708,7 +727,7 @@ export default function ProjectSetupForm({
                             className={inputClass}
                           />
                         </td>
-                        <td className="min-w-32 px-4 py-3">
+                        <td className={`${cellClass} min-w-32`}>
                           <input
                             value={kpi.currentValue}
                             onChange={(event) => setKpiValue(kpi.id, { currentValue: event.target.value })}
@@ -716,21 +735,21 @@ export default function ProjectSetupForm({
                             className={inputClass}
                           />
                         </td>
-                        <td className="min-w-28 px-4 py-3">
+                        <td className={`${cellClass} min-w-28`}>
                           <input
                             value={kpi.unit}
                             onChange={(event) => setKpiValue(kpi.id, { unit: event.target.value })}
                             className={inputClass}
                           />
                         </td>
-                        <td className="min-w-40 px-4 py-3">
+                        <td className={`${cellClass} min-w-40`}>
                           <input
                             value={kpi.contractRef}
                             onChange={(event) => setKpiValue(kpi.id, { contractRef: event.target.value })}
                             className={inputClass}
                           />
                         </td>
-                        <td className="px-6 py-3 text-right">
+                        <td className={`${cellClass} text-right`}>
                           <button
                             type="button"
                             onClick={() => removeKpi(kpi.id)}
@@ -750,11 +769,11 @@ export default function ProjectSetupForm({
                     Same look as "Legg til punkt" under the zone table.
                   */}
                   <tr>
-                    <td colSpan={7} className="px-6 py-3">
+                    <td colSpan={7} className="px-5 py-2.5">
                       <button
                         type="button"
                         onClick={addKpi}
-                        className="inline-flex cursor-pointer items-center gap-1 text-sm font-semibold text-blue-700 hover:text-blue-900"
+                        className="inline-flex cursor-pointer items-center gap-1 text-xs font-semibold text-blue-700 hover:text-blue-900"
                       >
                         <IconPlus className="h-4 w-4" />
                         Legg til mål
@@ -768,13 +787,13 @@ export default function ProjectSetupForm({
         ) : null}
 
         {visible.fields ? (
-          <section className="rounded-2xl border border-slate-200 bg-white shadow-sm">
-            <div className="border-b border-slate-100 px-6 py-4">
-              <h2 className="text-xl font-semibold text-slate-900">Egendefinerte felt</h2>
+          <section className={sectionClass}>
+            <div className="flex min-h-11 items-center border-b border-slate-200 px-5 py-2">
+              <h2 className="text-sm font-semibold text-slate-900">{PROJECT_SETUP_SECTION_TITLES.fields}</h2>
             </div>
-            <div className="grid gap-4 p-6 md:grid-cols-2">
+            <div className="grid gap-x-4 gap-y-3 px-5 py-4 md:grid-cols-2">
               {fieldDefinitions.length === 0 ? (
-                <p className="text-sm text-slate-500 md:col-span-2">
+                <p className="text-[13px] text-slate-500 md:col-span-2">
                   Ingen egendefinerte prosjektfelt er aktive.
                 </p>
               ) : (
@@ -794,25 +813,25 @@ export default function ProjectSetupForm({
         ) : null}
 
         {visible.masses ? (
-          <section className="rounded-2xl border border-slate-200 bg-white shadow-sm">
-            <div className="border-b border-slate-100 px-6 py-4">
-              <h2 className="text-xl font-semibold text-slate-900">Masseoppsett</h2>
+          <section className={sectionClass}>
+            <div className="flex min-h-11 items-center border-b border-slate-200 px-5 py-2">
+              <h2 className="text-sm font-semibold text-slate-900">{PROJECT_SETUP_SECTION_TITLES.masses}</h2>
             </div>
             <div className="overflow-x-auto">
-              <table className="min-w-full divide-y divide-slate-100 text-sm">
-                <thead className="bg-slate-50 text-left text-xs font-semibold uppercase tracking-wide text-slate-500">
+              <table className={tableClass}>
+                <thead className="bg-slate-50">
                   <tr>
-                    <th className="px-6 py-3">Massetype</th>
-                    <th className="px-4 py-3">Enhet</th>
-                    <th className="px-4 py-3">Tonn/m3</th>
-                    <th className="px-4 py-3">Plan inn</th>
-                    <th className="px-4 py-3">Plan ut</th>
+                    <th scope="col" className={headCellClass}>Massetype</th>
+                    <th scope="col" className={headCellClass}>Enhet</th>
+                    <th scope="col" className={headCellClass}>Tonn/m3</th>
+                    <th scope="col" className={headCellClass}>Plan inn</th>
+                    <th scope="col" className={headCellClass}>Plan ut</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-slate-100 bg-white">
+                <tbody className="[&>tr:last-child>td]:border-b-0">
                   {massTypes.length === 0 ? (
                     <tr>
-                      <td colSpan={5} className="px-6 py-8 text-center text-slate-500">
+                      <td colSpan={5} className="px-5 py-6 text-center text-slate-500">
                         Ingen massetyper er aktive.
                       </td>
                     </tr>
@@ -825,7 +844,7 @@ export default function ProjectSetupForm({
                       };
                       return (
                         <tr key={massType.id}>
-                          <td className="px-6 py-3">
+                          <td className={cellClass}>
                             <label className="flex items-center gap-3 font-medium text-slate-900">
                               <input
                                 type="checkbox"
@@ -838,9 +857,9 @@ export default function ProjectSetupForm({
                               {massType.name}
                             </label>
                           </td>
-                          <td className="px-4 py-3 text-slate-700">{massType.unit}</td>
-                          <td className="px-4 py-3 tabular-nums text-slate-700">{massType.tonnPerM3}</td>
-                          <td className="px-4 py-3">
+                          <td className={cellClass}>{massType.unit}</td>
+                          <td className={`${cellClass} tabular-nums`}>{massType.tonnPerM3}</td>
+                          <td className={`${cellClass} min-w-32`}>
                             <input
                               value={selection.plannedIn}
                               onChange={(event) =>
@@ -851,7 +870,7 @@ export default function ProjectSetupForm({
                               className={inputClass}
                             />
                           </td>
-                          <td className="px-4 py-3">
+                          <td className={`${cellClass} min-w-32`}>
                             <input
                               value={selection.plannedOut}
                               onChange={(event) =>
@@ -873,7 +892,7 @@ export default function ProjectSetupForm({
         ) : null}
 
         {error && (
-          <div className="flex items-start gap-2 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800">
+          <div role="alert" className="flex items-start gap-2 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-[13px] text-red-800">
             <span className="flex-1">{error}</span>
             <button type="button" onClick={() => setError(null)} aria-label="Lukk feil">
               <IconX className="h-4 w-4" />
@@ -882,14 +901,14 @@ export default function ProjectSetupForm({
         )}
 
         {saved && (
-          <div className="flex items-center gap-2 rounded-xl border border-green-200 bg-green-50 px-4 py-3 text-sm font-medium text-green-800">
+          <div role="status" className="flex items-center gap-2 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-[13px] font-medium text-emerald-800">
             <IconCheck className="h-4 w-4" />
             Prosjektoppsettet er lagret.
           </div>
         )}
 
         {blockedByHiddenSection ? (
-          <div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800">
+          <div className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-[13px] text-amber-800">
             Kan ikke lagre ennå: obligatoriske opplysninger mangler i en annen del av prosjektet. Åpne «Rediger
             prosjekt» for å fylle dem ut.
           </div>
@@ -899,7 +918,7 @@ export default function ProjectSetupForm({
       <div
         className={
           stickyFooter
-            ? "flex shrink-0 flex-wrap justify-end gap-3 rounded-b-2xl border-t border-slate-200 bg-white px-6 py-4"
+            ? "flex shrink-0 flex-wrap justify-end gap-3 border-t border-slate-200 bg-white px-5 py-3"
             : "flex flex-wrap gap-3"
         }
       >
@@ -914,17 +933,17 @@ export default function ProjectSetupForm({
         <button type="submit" disabled={!canSubmit} className={standardButtonClass}>
           {submitting ? (
             <>
-              <IconLoader2 className="h-5 w-5 animate-spin" />
+              <IconLoader2 className="h-4 w-4 animate-spin" />
               Lagrer...
             </>
           ) : mode === "create" ? (
             <>
-              <IconPlus className="h-5 w-5" />
+              <IconPlus className="h-4 w-4" />
               Opprett prosjekt
             </>
           ) : (
             <>
-              <IconCheck className="h-5 w-5" />
+              <IconCheck className="h-4 w-4" />
               Lagre
             </>
           )}
@@ -952,7 +971,7 @@ function CustomFieldControl({
 
   if (definition.fieldType === "SELECT") {
     return (
-      <label className="text-sm font-medium text-slate-700">
+      <label className={labelClass}>
         {label}
         <select
           value={value}
@@ -973,7 +992,7 @@ function CustomFieldControl({
 
   if (definition.fieldType === "BOOLEAN") {
     return (
-      <label className="text-sm font-medium text-slate-700">
+      <label className={labelClass}>
         {label}
         <select
           value={value}
@@ -990,7 +1009,7 @@ function CustomFieldControl({
   }
 
   return (
-    <label className="text-sm font-medium text-slate-700">
+    <label className={labelClass}>
       {label}
       <input
         type={definition.fieldType === "DATE" ? "date" : definition.fieldType === "NUMBER" ? "number" : "text"}
@@ -999,7 +1018,7 @@ function CustomFieldControl({
         required={definition.required}
         className={`${inputClass} mt-1`}
       />
-      <span className="mt-1 block text-xs text-slate-400">
+      <span className="mt-1 block text-xs font-normal normal-case tracking-normal text-slate-400">
         {FIELD_TYPE_LABELS[definition.fieldType]}
       </span>
     </label>

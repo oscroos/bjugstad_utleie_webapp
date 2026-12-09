@@ -1,11 +1,40 @@
 "use client";
 
-import { IconCertificate, IconChevronLeft, IconLoader2, IconMinus, IconPlus, IconX } from "@tabler/icons-react";
+import { IconBackhoe, IconDownload, IconExternalLink, IconFile, IconMinus, IconPlus } from "@tabler/icons-react";
 import maplibregl from "maplibre-gl";
 import "maplibre-gl/dist/maplibre-gl.css";
 import { useEffect, useMemo, useRef, useState } from "react";
+import { AGREEMENT_STATUS, AgreementDuration, AgreementStatusPill } from "@/components/AgreementParts";
+import DataGrid, { type GridColumn } from "@/components/DataGrid";
+import {
+  GRID_TONES,
+  GridFact,
+  GridFacts,
+  GridMuted,
+  GridPill,
+  gridLinkClass,
+  gridText,
+} from "@/components/DataGridParts";
+import {
+  DialogBlockSkeleton,
+  DialogFactsSkeleton,
+  DialogFrame,
+  DialogIcon,
+  DialogLogo,
+  DialogMessage,
+  DialogNotice,
+  DialogRowsSkeleton,
+  DialogSection,
+  DialogSkeleton,
+  type DialogBreadcrumb,
+} from "@/components/dialogs/DialogFrame";
+import { getAgreementDurationDays, getAgreementTiming } from "@/lib/agreement-status";
+import { formatDate } from "@/lib/formatters";
 import { getOEMLogo } from "@/lib/get_OEM_logo";
 import { isYoutubeUrl } from "@/lib/youtube";
+
+// The popup for one machine: its details, the rental agreements it is on,
+// training videos, attachments and where it was last seen.
 
 export type MachineDetails = {
   machineId: number;
@@ -116,7 +145,7 @@ export default function MachineDetailsDialog({
   onCustomerClick?: (customerId?: string | number | null, customerName?: string | null) => void;
   onAgreementClick?: (agreement: MachineAgreementSummary) => void;
   viewerRole?: string | null;
-  breadcrumbs?: Array<{ label: string; onClick?: () => void }>;
+  breadcrumbs?: DialogBreadcrumb[];
 }) {
   const { open, loading, error, machine, machineId, machineLabel } = state;
   const [localMachine, setLocalMachine] = useState<MachineDetails | null>(machine);
@@ -416,249 +445,210 @@ export default function MachineDetailsDialog({
 
   if (!open) return null;
 
-  return (
-    <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-slate-900/40 px-4 py-8">
-      <div className="flex min-h-[40rem] w-full max-w-5xl flex-col overflow-hidden rounded-2xl bg-white shadow-2xl ring-1 ring-slate-900/10">
-        <div className="relative border-b border-slate-100 px-6 py-4">
-          <button
-            type="button"
-            onClick={onClose}
-            className="absolute right-6 top-4 cursor-pointer rounded-full p-2 text-slate-500 hover:bg-slate-100 hover:text-slate-700"
-            aria-label="Lukk dialog"
-          >
-            <IconX className="h-5 w-5" />
-          </button>
-          <div className="pointer-events-none absolute right-20 top-[3rem] flex h-16 w-[140px] items-center justify-end">
-            {logoSrc ? (
-              <img
-                src={logoSrc}
-                alt={(localMachine?.make ?? machineLabel ?? "OEM") + " logo"}
-                className="h-16 w-auto max-w-[140px] object-contain"
-              />
-            ) : null}
-          </div>
-          <div className="pr-14">
-            {breadcrumbs?.length ? (
-              <div className="mb-1 flex flex-wrap items-center gap-2 text-xs text-slate-400">
-                  <button
-                    type="button"
-                    onClick={onBack ?? onClose}
-                    className="flex h-6 w-6 cursor-pointer items-center justify-center rounded-full border border-slate-200 text-slate-500 transition hover:bg-slate-50 hover:text-slate-700"
-                    aria-label="Tilbake"
-                  >
-                    <IconChevronLeft className="h-3.5 w-3.5" />
-                </button>
-                {breadcrumbs.map((item, index) => (
-                  <div key={`${item.label}-${index}`} className="flex items-center gap-1">
-                    {item.onClick ? (
-                      <button
-                        type="button"
-                        onClick={item.onClick}
-                        className="cursor-pointer text-slate-400 transition hover:text-slate-600"
-                      >
-                        {item.label}
-                      </button>
-                    ) : (
-                      <span className="text-slate-500">{item.label}</span>
-                    )}
-                    {index < breadcrumbs.length - 1 ? <span>/</span> : null}
-                  </div>
-                ))}
-              </div>
-            ) : null}
-            <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">Maskin</p>
-            <h2 className="pr-[180px] text-2xl font-semibold text-slate-900">
-              {machineLabel || "Maskin"}
-            </h2>
-            {machineId ? <p className="text-sm text-slate-500">ID: {machineId}</p> : null}
-          </div>
-        </div>
+  const isAdmin = viewerRole === "super_admin";
+  // The machine is on rent when one of its agreements runs today.
+  const onRent =
+    agreementsState.status === "ready" &&
+    agreementsState.agreements.some((agreement) => {
+      const status = timingOf(agreement).status;
+      return status === "ACTIVE" || status === "ENDING";
+    });
 
-        <div className="space-y-5 px-6 py-5">
-          {loading ? (
-            <div className="flex items-center gap-3 rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm text-slate-600">
-              <IconLoader2 className="h-5 w-5 animate-spin text-blue-600" />
-              Laster maskindetaljer...
-            </div>
-          ) : localError ? (
-            <div className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800">
-              {localError}
-            </div>
-          ) : localMachine ? (
-            <>
-              <MachineOverview
-                machine={localMachine}
-              />
-              <MachineAgreementsSection
-                state={agreementsState}
-                viewerRole={viewerRole}
-                onCustomerClick={onCustomerClick}
-                onAgreementClick={onAgreementClick}
-              />
-              <TrainingVideosSection machine={localMachine} />
-              <AttachmentsSection state={attachmentsState} />
-              <LocationMap machineLabel={machineLabel} state={locationState} />
-            </>
-          ) : (
-            <div className="rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm text-slate-600">
-              Fant ikke maskindetaljer.
-            </div>
-          )}
-        </div>
-      </div>
-    </div>
+  return (
+    <DialogFrame
+      kind="Maskin"
+      title={machineLabel || "Maskin"}
+      subtitle={machineId ? `ID ${machineId}` : null}
+      lead={
+        logoSrc ? (
+          <DialogLogo src={logoSrc} alt={`${localMachine?.make ?? machineLabel ?? "OEM"} logo`} />
+        ) : (
+          <DialogIcon icon={IconBackhoe} />
+        )
+      }
+      status={!loading && !localError && onRent ? <GridPill tone="emerald">På leie</GridPill> : null}
+      breadcrumbs={breadcrumbs}
+      onBack={onBack}
+      onClose={onClose}
+    >
+      {loading ? (
+        <DialogSkeleton label="Laster maskindetaljer">
+          <DialogSection title="Generelt">
+            <DialogFactsSkeleton count={10} />
+          </DialogSection>
+          <DialogSection title="Tilknyttede leieavtaler">
+            <DialogRowsSkeleton rows={2} />
+          </DialogSection>
+          <DialogSection title="Opplæringsvideoer">
+            <DialogRowsSkeleton rows={2} header={false} rowClassName={VIDEO_ROW_HEIGHT} />
+          </DialogSection>
+          <DialogSection title="Vedlegg">
+            <DialogRowsSkeleton rows={2} />
+          </DialogSection>
+          <DialogSection title="Lokasjon">
+            <DialogBlockSkeleton className={MAP_HEIGHT} />
+          </DialogSection>
+        </DialogSkeleton>
+      ) : localError ? (
+        <DialogNotice tone="error">{localError}</DialogNotice>
+      ) : localMachine ? (
+        <>
+          <MachineOverview machine={localMachine} />
+          <MachineAgreementsSection
+            state={agreementsState}
+            isAdmin={isAdmin}
+            onCustomerClick={onCustomerClick}
+            onAgreementClick={onAgreementClick}
+          />
+          <TrainingVideosSection machine={localMachine} />
+          <AttachmentsSection state={attachmentsState} />
+          <LocationMap machineLabel={machineLabel} state={locationState} />
+        </>
+      ) : (
+        <DialogNotice>Fant ikke maskindetaljer.</DialogNotice>
+      )}
+    </DialogFrame>
   );
 }
 
-function MachineOverview({
-  machine,
-}: {
-  machine: MachineDetails;
-}) {
-  const infoRows = [
-    { label: "Merke", value: machine.make },
-    { label: "Modell", value: machine.model },
-    { label: "Årsmodell", value: machine.productionYear },
-    { label: "Maskinnummer", value: machine.number },
-    { label: "Kategori", value: machine.category },
-    { label: "Registreringsnummer", value: machine.registrationNumber },
-    { label: "Serienummer", value: machine.serialNumber },
-    { label: "Lokasjon (tekst)", value: machine.location },
-    { label: "Siste jernbanekontroll", value: formatDateTime(machine.railControlDate) },
-    { label: "Kontrolldato", value: formatDateTime(machine.controlDate) },
-  ];
+/** Row height of the video list and height of the map, shared with their loading placeholders. */
+const VIDEO_ROW_HEIGHT = "h-[4.25rem]";
+const MAP_HEIGHT = "h-64";
 
+function MachineOverview({ machine }: { machine: MachineDetails }) {
   return (
-    <div className="rounded-xl border border-slate-200 bg-white px-4 py-3">
-      <h3 className="text-sm font-semibold text-slate-900">Generelt</h3>
-      <div className="mt-3 grid gap-4 sm:grid-cols-2 md:grid-cols-3">
-        {infoRows.map((row) => (
-          <div
-            key={row.label}
-            className="rounded-lg border border-slate-100 bg-slate-50 px-3 py-2 shadow-sm"
-          >
-            <p className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">
-              {row.label}
-            </p>
-            <p className="mt-1 text-sm font-medium text-slate-900">{formatValue(row.value)}</p>
-          </div>
-        ))}
-      </div>
-    </div>
+    <DialogSection title="Generelt">
+      <GridFacts>
+        <GridFact label="Merke">{gridText(machine.make)}</GridFact>
+        <GridFact label="Modell">{gridText(machine.model)}</GridFact>
+        <GridFact label="Årsmodell">{gridText(machine.productionYear, "tabular-nums")}</GridFact>
+        <GridFact label="Kategori">{gridText(machine.category)}</GridFact>
+        <GridFact label="Maskinnummer">{gridText(machine.number, "font-mono")}</GridFact>
+        <GridFact label="Registreringsnummer">{gridText(machine.registrationNumber, "font-mono")}</GridFact>
+        <GridFact label="Serienummer">{gridText(machine.serialNumber, "font-mono")}</GridFact>
+        <GridFact label="Lokasjon (tekst)">{gridText(machine.location)}</GridFact>
+        <GridFact label="Siste jernbanekontroll">{dateTime(machine.railControlDate)}</GridFact>
+        <GridFact label="Kontrolldato">{dateTime(machine.controlDate)}</GridFact>
+      </GridFacts>
+    </DialogSection>
   );
 }
 
 function MachineAgreementsSection({
   state,
-  viewerRole,
+  isAdmin,
   onCustomerClick,
   onAgreementClick,
 }: {
   state: { status: "idle" | "loading" | "ready" | "error"; agreements: MachineAgreementSummary[]; error: string | null };
-  viewerRole?: string | null;
+  isAdmin: boolean;
   onCustomerClick?: (customerId?: string | number | null, customerName?: string | null) => void;
   onAgreementClick?: (agreement: MachineAgreementSummary) => void;
 }) {
-  const isAdmin = viewerRole === "super_admin";
+  // Customers only see the agreement that runs now; administrators see the history too.
   const agreements = isAdmin
     ? state.agreements
     : state.agreements.filter((agreement) => agreement.isActive).slice(0, 1);
 
+  const columns: GridColumn<MachineAgreementSummary>[] = [
+    {
+      id: "id",
+      header: "Avtale",
+      sortValue: (agreement) => agreement.id,
+      className: "whitespace-nowrap",
+      cell: (agreement) =>
+        onAgreementClick ? (
+          <button
+            type="button"
+            onClick={() => onAgreementClick(agreement)}
+            className={`${gridLinkClass} font-mono text-[12.5px] font-semibold`}
+          >
+            {agreement.id}
+          </button>
+        ) : (
+          <span className="font-mono text-[12.5px] font-semibold text-slate-900">{agreement.id}</span>
+        ),
+    },
+    {
+      id: "customer",
+      header: "Leietaker",
+      sortValue: (agreement) => agreement.customerName ?? null,
+      className: "max-w-[18rem]",
+      cell: (agreement) =>
+        !agreement.customerName ? (
+          <GridMuted>-</GridMuted>
+        ) : agreement.customerId !== null && agreement.customerId !== undefined && onCustomerClick ? (
+          <button
+            type="button"
+            onClick={() => onCustomerClick(agreement.customerId, agreement.customerName)}
+            title={agreement.customerName}
+            className={`${gridLinkClass} block`}
+          >
+            {agreement.customerName}
+          </button>
+        ) : (
+          <span className="block truncate text-slate-900">{agreement.customerName}</span>
+        ),
+    },
+    {
+      id: "status",
+      header: "Status",
+      sortValue: (agreement) => AGREEMENT_STATUS[timingOf(agreement).status].label,
+      cell: (agreement) => <AgreementStatusPill status={timingOf(agreement).status} />,
+    },
+    {
+      id: "startDate",
+      header: "Start",
+      align: "right",
+      sortValue: (agreement) => toTimestamp(agreement.startDate, "start"),
+      className: "whitespace-nowrap",
+      cell: (agreement) => formatDate(agreement.startDate, { showTime: false }) ?? <GridMuted>-</GridMuted>,
+    },
+    {
+      id: "endDate",
+      header: "Slutt",
+      align: "right",
+      sortValue: (agreement) => toTimestamp(agreement.endDate, "end"),
+      className: "whitespace-nowrap",
+      cell: (agreement) => formatDate(agreement.endDate, { showTime: false }) ?? <GridMuted>Åpen</GridMuted>,
+    },
+    {
+      id: "duration",
+      header: "Varighet",
+      sortValue: (agreement) => getAgreementDurationDays(agreement.startDate, agreement.endDate),
+      className: "whitespace-nowrap",
+      cell: (agreement) => (
+        <AgreementDuration
+          timing={timingOf(agreement)}
+          durationDays={getAgreementDurationDays(agreement.startDate, agreement.endDate)}
+        />
+      ),
+    },
+  ];
+
   return (
-    <div className="rounded-xl border border-slate-200 bg-white px-4 py-3">
-      <h3 className="text-sm font-semibold text-slate-900">Tilknyttede leieavtaler</h3>
-      {state.status === "loading" ? (
-        <div className="mt-3 min-h-[10.5rem] rounded-xl border border-slate-100 bg-slate-50 px-4 py-3">
-          <div className="inline-flex items-center gap-2 text-xs text-slate-500">
-            <IconLoader2 className="h-4 w-4 animate-spin text-blue-600" />
-            Laster leieavtaler...
-          </div>
-        </div>
+    <DialogSection title="Tilknyttede leieavtaler" count={state.status === "ready" ? agreements.length : undefined}>
+      {state.status === "loading" || state.status === "idle" ? (
+        <DialogRowsSkeleton rows={2} />
       ) : state.status === "error" ? (
-        <p className="mt-1 text-xs text-slate-500">{state.error ?? "Kunne ikke hente leieavtaler"}</p>
+        <DialogMessage tone="error">{state.error ?? "Kunne ikke hente leieavtaler"}</DialogMessage>
       ) : agreements.length === 0 ? (
-        <p className="mt-1 text-xs text-slate-500">
-          {isAdmin
-            ? "Ingen leieavtaler funnet for denne maskinen."
-            : "Ingen aktiv leieavtale funnet for denne maskinen."}
-        </p>
+        <DialogMessage>
+          {isAdmin ? "Ingen leieavtaler funnet for denne maskinen." : "Ingen aktiv leieavtale funnet for denne maskinen."}
+        </DialogMessage>
       ) : (
-        <div
-          className={agreements.length > 4 ? "mt-3 max-h-[14rem] overflow-y-auto pr-2" : "mt-3"}
-        >
-          <table className="min-w-full border-separate border-spacing-y-0 text-sm">
-              <thead className="text-left text-[11px] font-semibold uppercase tracking-wide text-slate-500">
-                <tr>
-                  <th className="px-3 py-2">Leieavtale</th>
-                  <th className="px-3 py-2">Leietaker</th>
-                  <th className="py-2 pr-0.5 text-right">Startdato</th>
-                  <th className="w-px px-1 py-2" aria-label="Varighet" />
-                  <th className="py-2 pl-0.5 text-left">Sluttdato</th>
-                </tr>
-              </thead>
-            <tbody>
-              {agreements.map((agreement) => (
-                <tr key={agreement.id}>
-                    <td className="border-b border-slate-100 bg-white px-3 py-3">
-                      <button
-                        type="button"
-                      onClick={() => onAgreementClick?.(agreement)}
-                      className="group inline-flex max-w-full cursor-pointer items-center gap-2 rounded-full border border-blue-200 bg-blue-50 px-3 py-1 text-left text-xs font-medium text-blue-800 transition hover:border-blue-300"
-                      >
-                        <span className="truncate font-semibold">{agreement.id}</span>
-                      </button>
-                    </td>
-                    <td className="border-b border-slate-100 bg-white px-3 py-3">
-                      {agreement.customerId !== null &&
-                      agreement.customerId !== undefined &&
-                      agreement.customerName &&
-                      onCustomerClick ? (
-                        <button
-                          type="button"
-                          onClick={() => onCustomerClick(agreement.customerId, agreement.customerName)}
-                          className="group inline-flex max-w-full cursor-pointer items-center gap-2 rounded-full border border-blue-200 bg-blue-50 px-3 py-1 text-left text-xs font-medium text-blue-800 transition hover:border-blue-300"
-                        >
-                          <span className="truncate font-semibold">{agreement.customerName}</span>
-                        </button>
-                      ) : (
-                        <span className="text-slate-900">{formatValue(agreement.customerName)}</span>
-                      )}
-                    </td>
-                    <td className="border-b border-slate-100 bg-white py-3 pr-0.5 text-right text-slate-700 whitespace-nowrap">
-                      {formatDateOnly(agreement.startDate)}
-                    </td>
-                    <td className="w-px border-b border-slate-100 bg-white px-1 py-3">
-                      <AgreementDurationIndicator
-                        startDate={agreement.startDate}
-                        endDate={agreement.endDate}
-                        isActive={agreement.isActive}
-                      />
-                    </td>
-                    <td className="border-b border-slate-100 bg-white py-3 pl-0.5 text-left text-slate-700 whitespace-nowrap">
-                      {agreement.endDate ? (
-                        <div className="flex flex-wrap items-center gap-2">
-                          <span>{formatDateOnly(agreement.endDate)}</span>
-                          {agreement.isActive ? (
-                            <span className="inline-flex items-center rounded-full bg-emerald-50 px-2 py-1 text-[11px] font-semibold text-emerald-700 ring-1 ring-emerald-100">
-                              Aktiv
-                          </span>
-                        ) : null}
-                      </div>
-                      ) : agreement.isActive ? (
-                        <span className="inline-flex items-center rounded-full bg-emerald-50 px-2 py-1 text-[11px] font-semibold text-emerald-700 ring-1 ring-emerald-100">
-                          Aktiv
-                        </span>
-                      ) : (
-                        <span>-</span>
-                      )}
-                    </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+        // No default sort: the list arrives with running agreements first, newest on top.
+        <DataGrid
+          embedded
+          rows={agreements}
+          columns={columns}
+          getRowId={(agreement) => agreement.id}
+          rowAccent={(agreement) => GRID_TONES[AGREEMENT_STATUS[timingOf(agreement).status].tone].accent}
+          pageSizeOptions={[5, 10, 25]}
+          rowNoun="avtaler"
+        />
       )}
-    </div>
+    </DialogSection>
   );
 }
 
@@ -752,125 +742,136 @@ function TrainingVideosSection({ machine }: { machine: MachineDetails }) {
   }, [trainingVideos]);
 
   return (
-    <div className="rounded-xl border border-slate-200 bg-white px-4 py-3">
-      <h3 className="text-sm font-semibold text-slate-900">Opplæringsvideoer</h3>
+    <DialogSection title="Opplæringsvideoer" count={trainingVideos.length}>
       {hasVideos ? (
-        <div
-          className="mt-2 max-h-[240px] overflow-y-auto pr-3"
-        >
-          <ul className="divide-y divide-slate-100 text-sm text-blue-700">
-            {trainingVideos.map((link, index) => {
-              const meta = videoMetadata[link];
-              const displayTitle = meta?.title || link;
-              const secondary = meta?.provider || getDisplayHost(link);
-              const thumbnail = meta?.thumbnail;
-              const isDocumented = documentedLinks.has(link);
+        <ul className="max-h-72 divide-y divide-slate-100 overflow-y-auto">
+          {trainingVideos.map((link, index) => {
+            const meta = videoMetadata[link];
+            const displayTitle = meta?.title || link;
+            const secondary = meta?.provider || getDisplayHost(link);
+            const thumbnail = meta?.thumbnail;
+            const isDocumented = documentedLinks.has(link);
 
-              return (
-                <li key={`training-${index}`}>
-                  <a
-                    href={link}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="group flex items-center gap-3 rounded-md px-2 py-1.5 transition hover:bg-blue-50"
-                  >
-                    <div className="relative h-16 w-28 shrink-0 overflow-hidden rounded-md border border-slate-200 bg-slate-100">
-                      {thumbnail ? (
-                        <img
-                          src={thumbnail}
-                          alt={meta?.title || "Videominiatyr"}
-                          className="h-full w-full object-cover transition duration-150 group-hover:scale-[1.02]"
-                          loading="lazy"
-                          referrerPolicy="no-referrer"
-                        />
-                      ) : (
-                        <div className="flex h-full w-full items-center justify-center text-[11px] font-semibold uppercase tracking-wide text-slate-400">
-                          Lenke
-                        </div>
-                      )}
-                    </div>
-                    <div className="min-w-0 flex-1">
-                      <span className="block truncate font-semibold text-blue-800 group-hover:underline">
-                        {displayTitle}
+            return (
+              <li key={`training-${index}`}>
+                <a
+                  href={link}
+                  target="_blank"
+                  rel="noreferrer"
+                  className={`group flex items-center gap-3 px-5 transition-colors hover:bg-slate-50 ${VIDEO_ROW_HEIGHT}`}
+                >
+                  <span className="h-12 w-20 shrink-0 overflow-hidden rounded-md border border-slate-200 bg-slate-100">
+                    {thumbnail ? (
+                      // eslint-disable-next-line @next/next/no-img-element
+                      <img
+                        src={thumbnail}
+                        alt=""
+                        className="h-full w-full object-cover"
+                        loading="lazy"
+                        referrerPolicy="no-referrer"
+                      />
+                    ) : (
+                      <span className="flex h-full w-full items-center justify-center text-[10px] font-semibold uppercase tracking-wide text-slate-400">
+                        Lenke
                       </span>
-                      <span className="block truncate text-[11px] text-slate-500">
-                        {secondary}
-                      </span>
-                    </div>
-                    {isDocumented ? (
-                      <span className="flex shrink-0 items-center gap-1 rounded-full bg-emerald-50 px-2 py-1 text-[11px] font-semibold text-emerald-700 ring-1 ring-emerald-100">
-                        <IconCertificate className="h-4 w-4" aria-hidden />
-                        <span>Dokumentert</span>
-                      </span>
-                    ) : null}
-                  </a>
-                </li>
-              );
-            })}
-          </ul>
-        </div>
+                    )}
+                  </span>
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate text-[13px] font-medium text-slate-900 group-hover:text-blue-700 group-hover:underline">
+                      {displayTitle}
+                    </span>
+                    <span className="block truncate text-xs text-slate-500">{secondary}</span>
+                  </span>
+                  {isDocumented ? <GridPill tone="emerald">Dokumentert</GridPill> : null}
+                  <IconExternalLink
+                    className="h-4 w-4 shrink-0 text-slate-400 group-hover:text-slate-600"
+                    aria-hidden="true"
+                  />
+                </a>
+              </li>
+            );
+          })}
+        </ul>
       ) : (
-        <p className="mt-1 text-xs text-slate-500">
-          Ingen opplæringsvideoer tilgjengelig for denne enheten.
-        </p>
+        <DialogMessage>Ingen opplæringsvideoer tilgjengelig for denne enheten.</DialogMessage>
       )}
-    </div>
+    </DialogSection>
   );
 }
 
 function AttachmentsSection({ state }: { state: AttachmentsState }) {
   const { status, attachments, error } = state;
+  const titleOf = (attachment: MachineAttachment) => attachment.description || attachment.name || "Vedlegg";
+
+  const columns: GridColumn<MachineAttachment>[] = [
+    {
+      id: "title",
+      header: "Vedlegg",
+      sortValue: (attachment) => titleOf(attachment),
+      className: "max-w-[26rem]",
+      cell: (attachment) => (
+        <span className="flex items-center gap-2.5">
+          <IconFile className="h-4 w-4 shrink-0 text-slate-400" aria-hidden="true" />
+          <span className="truncate font-medium text-slate-900" title={titleOf(attachment)}>
+            {titleOf(attachment)}
+          </span>
+          {attachment.internal ? <GridPill tone="slate">Intern</GridPill> : null}
+        </span>
+      ),
+    },
+    {
+      id: "name",
+      header: "Filnavn",
+      sortValue: (attachment) => attachment.name || null,
+      className: "max-w-[20rem]",
+      cell: (attachment) =>
+        attachment.name ? (
+          <span className="block truncate text-slate-600" title={attachment.name}>
+            {attachment.name}
+          </span>
+        ) : (
+          <GridMuted>-</GridMuted>
+        ),
+    },
+    {
+      id: "download",
+      header: "",
+      align: "right",
+      className: "w-px whitespace-nowrap",
+      cell: (attachment) => (
+        <a
+          href={attachment.filePath}
+          target="_blank"
+          rel="noreferrer"
+          className="inline-flex cursor-pointer items-center gap-1.5 rounded-md border border-slate-200 bg-white px-2.5 py-1 text-xs font-semibold text-slate-700 shadow-sm transition hover:border-slate-300 hover:bg-slate-50"
+        >
+          <IconDownload className="h-3.5 w-3.5" aria-hidden="true" />
+          Last ned
+        </a>
+      ),
+    },
+  ];
+
   return (
-    <div className="rounded-xl border border-slate-200 bg-white px-4 py-3">
-      <h3 className="text-sm font-semibold text-slate-900">Vedlegg</h3>
-      {status === "loading" ? (
-        <div className="mt-2 inline-flex items-center gap-2 text-xs text-slate-500">
-          <IconLoader2 className="h-4 w-4 animate-spin text-blue-600" />
-          Laster vedlegg...
-        </div>
+    <DialogSection title="Vedlegg" count={status === "ready" ? attachments.length : undefined}>
+      {status === "loading" || status === "idle" ? (
+        <DialogRowsSkeleton rows={2} />
       ) : status === "error" ? (
-        <p className="mt-1 text-xs text-slate-500">
-          {error ?? "Kunne ikke hente vedlegg"}
-        </p>
+        <DialogMessage>{error ?? "Kunne ikke hente vedlegg"}</DialogMessage>
       ) : attachments.length === 0 ? (
-        <p className="mt-1 text-xs text-slate-500">Ingen vedlegg tilgjengelig.</p>
+        <DialogMessage>Ingen vedlegg tilgjengelig.</DialogMessage>
       ) : (
-        <div className="mt-3 grid gap-2 sm:grid-cols-2">
-          {attachments.map((attachment) => (
-            <div
-              key={attachment.id}
-              className="rounded-lg border border-slate-100 bg-slate-50 px-3 py-2 shadow-sm"
-            >
-                <div className="flex items-center justify-between gap-3">
-                  <div className="min-w-0">
-                    <div className="flex items-center gap-2">
-                      <p className="truncate text-sm font-medium text-slate-900">
-                        {attachment.description || attachment.name || "Vedlegg"}
-                      </p>
-                      {attachment.internal ? (
-                        <span className="inline-flex shrink-0 items-center rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-slate-600 ring-1 ring-slate-200">
-                          Intern
-                        </span>
-                      ) : null}
-                    </div>
-                  <p className="mt-0.5 line-clamp-2 text-xs text-slate-600">
-                    {attachment.name || "Ingen navn"}
-                  </p>
-                </div>
-                <a
-                  href={attachment.filePath}
-                  className="group inline-flex shrink-0 cursor-pointer items-center gap-1.5 rounded-full border border-blue-200 bg-blue-50 px-3 py-1.5 text-xs font-semibold text-blue-800 transition hover:border-blue-300"
-                  target="_blank"
-                  rel="noreferrer"
-                >
-                  <span className="truncate">Last ned</span>
-                </a>
-              </div>
-            </div>
-          ))}
-        </div>
+        // No default sort: the list arrives sorted by title.
+        <DataGrid
+          embedded
+          rows={attachments}
+          columns={columns}
+          getRowId={(attachment) => String(attachment.id)}
+          pageSizeOptions={[5, 10, 25]}
+          rowNoun="vedlegg"
+        />
       )}
-    </div>
+    </DialogSection>
   );
 }
 
@@ -893,41 +894,44 @@ function LocationMap({
     error === "Maskin ikke funnet"
       ? "Lokasjon ikke tilgjengelig for denne enheten."
       : error ?? "Kunne ikke hente lokasjon";
+  const lastReported =
+    status === "ready" && hasCoords && location?.last_pos_reported_at
+      ? formatDateTime(location.last_pos_reported_at)
+      : "-";
 
   return (
-    <div className="rounded-xl border border-slate-200 bg-white px-4 py-3">
-      <h3 className="text-sm font-semibold text-slate-900">Lokasjon</h3>
-      {status === "loading" ? (
-        <div className="mt-2 inline-flex items-center gap-2 text-xs text-slate-500">
-          <IconLoader2 className="h-4 w-4 animate-spin text-blue-600" />
-          Henter posisjon...
-        </div>
+    <DialogSection
+      title="Lokasjon"
+      aside={
+        lastReported !== "-" ? (
+          <span className="text-xs tabular-nums text-slate-500">Sist rapportert {lastReported}</span>
+        ) : undefined
+      }
+    >
+      {status === "loading" || status === "idle" ? (
+        <DialogBlockSkeleton className={MAP_HEIGHT} />
       ) : status === "error" ? (
-        <p className="mt-1 text-xs text-slate-500">
-          {effectiveError}
-        </p>
+        <DialogMessage>{effectiveError}</DialogMessage>
       ) : hasCoords ? (
-        <div className="mt-2">
-          <div className="h-60 overflow-hidden rounded-lg border border-slate-100 shadow-sm">
-            <LocationMiniMap
-              lat={lat}
-              lng={lng}
-              label={machineLabel || location?.name || "Maskin"}
-              lastReported={location?.last_pos_reported_at}
-              oemName={location?.oem_name}
-              machineId={location?.id}
-            />
-          </div>
+        <div className={MAP_HEIGHT}>
+          <LocationMiniMap
+            lat={lat}
+            lng={lng}
+            label={machineLabel || location?.name || "Maskin"}
+            lastReported={location?.last_pos_reported_at}
+            oemName={location?.oem_name}
+            machineId={location?.id}
+          />
         </div>
       ) : (
-        <p className="mt-1 text-xs text-slate-500">
+        <DialogMessage>
           {location
             ? "Ingen gyldige koordinater funnet for denne maskinen."
             : "Koordinater ikke tilgjengelig for denne enheten."}
           {machineLabel ? ` (${machineLabel})` : null}
-        </p>
+        </DialogMessage>
       )}
-    </div>
+    </DialogSection>
   );
 }
 
@@ -1133,13 +1137,6 @@ function getDisplayHost(url: string) {
   }
 }
 
-function formatValue(value?: string | number | null) {
-  if (value === null || value === undefined || value === "") {
-    return "-";
-  }
-  return value;
-}
-
 function formatDateTime(value?: string | Date | null) {
   if (!value) return "-";
   const date = value instanceof Date ? value : new Date(value);
@@ -1153,74 +1150,14 @@ function formatDateTime(value?: string | Date | null) {
   return `${day}.${month}.${year} kl. ${hours}:${minutes}`;
 }
 
-function formatDateOnly(value?: string | Date | null) {
-  if (!value) return "-";
-  const date = value instanceof Date ? value : new Date(value);
-  if (Number.isNaN(date.getTime())) return "-";
-  const pad = (n: number) => n.toString().padStart(2, "0");
-  return `${pad(date.getDate())}.${pad(date.getMonth() + 1)}.${date.getFullYear()}`;
+/** A date with time for a fact, or a muted dash when there is none. */
+function dateTime(value?: string | Date | null) {
+  const shown = formatDateTime(value);
+  return shown === "-" ? <GridMuted>-</GridMuted> : <span className="tabular-nums">{shown}</span>;
 }
 
-function formatAgreementDuration(
-  startDate?: string | Date | null,
-  endDate?: string | Date | null,
-  isActive?: boolean,
-) {
-  if (!startDate) return null;
-
-  const start = startDate instanceof Date ? startDate : new Date(startDate);
-  const end = endDate
-    ? endDate instanceof Date
-      ? endDate
-      : new Date(endDate)
-    : isActive
-      ? new Date()
-      : null;
-
-  if (Number.isNaN(start.getTime()) || !end || Number.isNaN(end.getTime())) return null;
-
-  const startOfDay = new Date(start.getFullYear(), start.getMonth(), start.getDate());
-  const endOfDay = new Date(end.getFullYear(), end.getMonth(), end.getDate());
-  const millisecondsPerDay = 24 * 60 * 60 * 1000;
-  const diffInDays = Math.max(
-    0,
-    Math.round((endOfDay.getTime() - startOfDay.getTime()) / millisecondsPerDay),
-  );
-
-  const suffix = endDate ? "" : isActive ? "+" : "";
-  return `-> ${diffInDays}${suffix} ${diffInDays === 1 ? "dag" : "dager"}`;
-}
-
-function AgreementDurationIndicator({
-  startDate,
-  endDate,
-  isActive,
-}: {
-  startDate?: string | Date | null;
-  endDate?: string | Date | null;
-  isActive?: boolean;
-}) {
-  const label = formatAgreementDuration(startDate, endDate, isActive);
-  const hasDuration = Boolean(label);
-  const durationLabel = label?.replace("-> ", "") ?? "";
-
-  return (
-    <div className="flex justify-center">
-      {hasDuration ? (
-        <div className="flex w-[5.5rem] items-center gap-0 text-slate-400">
-          <div className="h-px w-2.5 bg-slate-200" />
-          <div className="w-[4.1rem] shrink-0 rounded-full border border-slate-100 bg-white px-1.5 py-0.5 text-[10px] font-medium text-slate-500">
-            <span className="block truncate text-center">{durationLabel}</span>
-          </div>
-          <div className="relative h-px w-2.5 bg-slate-200">
-            <span className="absolute -right-px -top-[2px] h-0 w-0 border-b-[3px] border-l-[5px] border-t-[3px] border-b-transparent border-l-slate-200 border-t-transparent" />
-          </div>
-        </div>
-      ) : (
-        <span />
-      )}
-    </div>
-  );
+function timingOf(agreement: MachineAgreementSummary) {
+  return getAgreementTiming(agreement.startDate, agreement.endDate);
 }
 
 function isAgreementCurrent(agreement: MachineAgreementSummary) {

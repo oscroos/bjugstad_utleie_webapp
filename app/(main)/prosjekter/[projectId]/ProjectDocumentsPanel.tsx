@@ -14,9 +14,12 @@ import {
   IconUpload,
   IconX,
 } from "@tabler/icons-react";
-import { formatDate } from "@/lib/formatters";
 import { useContextMenu, type ContextMenuItem } from "@/components/ContextMenu";
+import { GridCard, GridCardHeader, GridCount, GridMuted } from "@/components/DataGridParts";
 import { useDialogs } from "@/components/dialogs/ConfirmDialog";
+import { SkeletonBar, SkeletonRows } from "@/components/SkeletonParts";
+import { standardButtonClass } from "@/lib/buttonStyles";
+import { formatDate } from "@/lib/formatters";
 
 // The Dokumenter tab on a project: a folder tree on the left and the content of
 // the open folder on the right, like a file explorer.
@@ -58,13 +61,16 @@ type DocumentsPayload = {
   storageConfigured: boolean;
 };
 
-const primaryButtonClass =
-  "inline-flex cursor-pointer items-center justify-center gap-2 rounded-lg bg-blue-700 px-4 py-2 text-sm font-semibold text-white shadow-sm transition hover:bg-blue-800 disabled:cursor-not-allowed disabled:opacity-60";
 // Tall enough that a project with a single folder does not look collapsed.
 const sectionMinHeightClass = "min-h-[30rem]";
-const emptyStateClass = `flex items-center justify-center rounded-lg border border-dashed border-slate-300 bg-slate-50 p-8 text-center text-sm text-slate-500 ${sectionMinHeightClass}`;
+const emptyStateClass = `flex items-center justify-center rounded-lg border border-dashed border-slate-300 bg-slate-50 p-8 text-center text-[13px] text-slate-500 ${sectionMinHeightClass}`;
 const moreButtonBaseClass =
   "flex h-7 w-7 shrink-0 cursor-pointer items-center justify-center rounded text-slate-400 transition hover:bg-slate-200 hover:text-slate-700";
+// The file list uses the same cells as the tables elsewhere (components/DataGrid.tsx).
+const headCellClass =
+  "h-9 whitespace-nowrap border-b border-slate-200 px-4 text-[11px] font-semibold uppercase tracking-wider text-slate-500";
+const cellClass = "h-11 px-4 py-1.5 align-middle";
+const rowClass = "border-b border-slate-100 transition-colors last:border-b-0";
 // On a row the button appears on hover or keyboard focus. Touch screens have no hover, so there it is always shown.
 const moreButtonClass = `${moreButtonBaseClass} opacity-0 focus:opacity-100 group-hover:opacity-100 [@media(hover:none)]:opacity-100`;
 
@@ -324,18 +330,18 @@ export default function ProjectDocumentsPanel({
   const markedFolderId = menu.isOpen ? menuFolderId : null;
 
   return (
-    <section className="rounded-2xl border border-slate-200 bg-white shadow-sm">
-      <div className="border-b border-slate-100 px-6 py-4">
-        <h2 className="text-xl font-semibold text-slate-900">Dokumenter</h2>
-        <p className="mt-1 text-sm text-slate-600">
-          Mapper og filer for prosjektet.
-          {canEdit && tree.length > 0
-            ? " Høyreklikk for å lage ny mappe, gi nytt navn eller slette."
-            : ""}
-        </p>
-      </div>
+    <GridCard>
+      <GridCardHeader
+        title="Dokumenter"
+        description={
+          <>
+            Mapper og filer for prosjektet.
+            {canEdit && tree.length > 0 ? " Høyreklikk for å lage ny mappe, gi nytt navn eller slette." : ""}
+          </>
+        }
+      />
 
-      <div className="space-y-5 p-6">
+      <div className="space-y-4 p-5">
         {error ? (
           <StatusBanner tone="error" onClose={() => setError(null)}>
             {error}
@@ -348,10 +354,7 @@ export default function ProjectDocumentsPanel({
         ) : null}
 
         {loading && tree.length === 0 ? (
-          <div className={`${emptyStateClass} gap-3`}>
-            <IconLoader2 className="h-5 w-5 animate-spin text-blue-600" />
-            Laster prosjektdokumenter...
-          </div>
+          <DocumentsSkeleton />
         ) : tree.length === 0 ? (
           <div className={`${emptyStateClass} relative flex-col gap-4`}>
             {busy ? <BusyOverlay label={busyLabel} /> : null}
@@ -360,21 +363,21 @@ export default function ProjectDocumentsPanel({
             {canEdit ? (
               <button
                 type="button"
-                className={primaryButtonClass}
+                className={standardButtonClass}
                 disabled={busy}
                 onClick={() => void createProjectFolder()}
               >
-                <IconFolderPlus className="h-5 w-5" />
+                <IconFolderPlus className="h-4 w-4" />
                 Opprett prosjektmappe
               </button>
             ) : null}
           </div>
         ) : (
-          <div className={`relative grid gap-5 xl:grid-cols-[20rem_1fr] ${sectionMinHeightClass}`} aria-busy={busy}>
+          <div className={`relative grid gap-4 xl:grid-cols-[20rem_1fr] ${sectionMinHeightClass}`} aria-busy={busy}>
             {busy ? <BusyOverlay label={busyLabel} /> : null}
             {/* Right-click anywhere in the box, also below the last folder, gives the menu for the project's main folder. */}
             <div
-              className="rounded-xl border border-slate-200 p-3"
+              className="rounded-lg border border-slate-200 p-2"
               onContextMenu={(event) => onFolderContextMenu(event, tree[0], false)}
             >
               <FolderTree
@@ -408,7 +411,7 @@ export default function ProjectDocumentsPanel({
                 onFolderMoreClick={onFolderMoreClick}
               />
             ) : (
-              <div className="rounded-xl border border-dashed border-slate-300 bg-slate-50 p-8 text-center text-sm text-slate-500">
+              <div className="rounded-lg border border-dashed border-slate-300 bg-slate-50 p-8 text-center text-[13px] text-slate-500">
                 Velg en mappe i listen til venstre.
               </div>
             )}
@@ -417,7 +420,7 @@ export default function ProjectDocumentsPanel({
       </div>
 
       {menu.element}
-    </section>
+    </GridCard>
   );
 }
 
@@ -464,7 +467,7 @@ function FolderTree({
           <li key={folder.id} role="treeitem" aria-expanded={expanded} aria-selected={selected}>
             <div
               onContextMenu={(event) => onFolderContextMenu(event, folder)}
-              className={`group flex items-center gap-1 rounded-lg pr-1 text-sm transition ${
+              className={`group flex items-center gap-1 rounded-md pr-1 text-[13px] transition ${
                 selected ? "bg-blue-50 font-semibold text-blue-800" : "text-slate-700 hover:bg-slate-50"
               } ${marked ? "ring-2 ring-blue-300" : ""}`}
               style={{ paddingLeft: `${4 + depth * 16}px` }}
@@ -484,12 +487,10 @@ function FolderTree({
                 onDoubleClick={() => onToggle(folder.id)}
                 className="flex min-w-0 flex-1 cursor-pointer items-center gap-2 py-1.5 text-left"
               >
-                <FolderIcon className="h-5 w-5 shrink-0 text-slate-500" />
+                <FolderIcon className="h-4 w-4 shrink-0 text-slate-500" />
                 <span className="min-w-0 flex-1 truncate">{folder.name}</span>
                 {folder.files.length > 0 ? (
-                  <span className="rounded-full bg-slate-100 px-2 py-0.5 text-xs font-semibold text-slate-500">
-                    {folder.files.length}
-                  </span>
+                  <GridCount value={folder.files.length} muted />
                 ) : null}
               </button>
               {canEdit ? (
@@ -546,7 +547,7 @@ function FolderTree({
                             type="button"
                             onClick={() => onSelectFile(folder.id, file.id)}
                             title={file.name}
-                            className={`flex w-full cursor-pointer items-center gap-2 rounded-lg py-1.5 pr-2 text-left text-sm transition ${
+                            className={`flex w-full cursor-pointer items-center gap-2 rounded-md py-1.5 pr-2 text-left text-[13px] transition ${
                               fileSelected ? "bg-blue-50 font-semibold text-blue-800" : "text-slate-600 hover:bg-slate-50"
                             }`}
                             style={{ paddingLeft: `${4 + (depth + 1) * 16 + 28}px` }}
@@ -595,14 +596,14 @@ function FolderContents({
     // Right-click on the list or the empty space below it gives the menu for the open folder.
     <div className="h-full min-w-0 space-y-3" onContextMenu={(event) => onFolderContextMenu(event, folder, false)}>
       <div className="group flex items-center gap-2">
-        <nav aria-label="Mappesti" className="flex min-w-0 flex-1 flex-wrap items-center gap-1 text-sm">
+        <nav aria-label="Mappesti" className="flex min-h-7 min-w-0 flex-1 flex-wrap items-center gap-1 text-[13px]">
           {path.map((step, index) => {
             const last = index === path.length - 1;
             return (
               <span key={step.id} className="flex min-w-0 items-center gap-1">
                 {index > 0 ? <IconChevronRight className="h-4 w-4 shrink-0 text-slate-300" /> : null}
                 {last ? (
-                  <span className="truncate text-lg font-semibold text-slate-900">{step.name}</span>
+                  <span className="truncate text-sm font-semibold text-slate-900">{step.name}</span>
                 ) : (
                   <button
                     type="button"
@@ -624,24 +625,24 @@ function FolderContents({
             onClick={(event) => onFolderMoreClick(event.currentTarget, folder, false)}
             className={moreButtonBaseClass}
           >
-            <IconDots className="h-5 w-5" />
+            <IconDots className="h-4 w-4" />
           </button>
         ) : null}
       </div>
 
-      <div className="overflow-x-auto rounded-xl border border-slate-200">
-        <table className="min-w-full divide-y divide-slate-100 text-sm">
-          <thead className="bg-slate-50 text-left text-xs font-semibold uppercase tracking-wide text-slate-500">
-            <tr>
-              <th className="px-4 py-3">Navn</th>
-              <th className="px-4 py-3">Type</th>
-              <th className="px-4 py-3">Størrelse</th>
-              <th className="px-4 py-3">Dato</th>
-              <th className="px-4 py-3">Av</th>
-              {canEdit ? <th className="w-10 px-2 py-3" aria-label="Valg" /> : null}
+      <div className="overflow-x-auto rounded-lg border border-slate-200">
+        <table className="min-w-full border-collapse text-[13px] leading-5 text-slate-700">
+          <thead>
+            <tr className="bg-slate-50">
+              <th scope="col" className={`${headCellClass} text-left`}>Navn</th>
+              <th scope="col" className={`${headCellClass} text-left`}>Type</th>
+              <th scope="col" className={`${headCellClass} text-right`}>Størrelse</th>
+              <th scope="col" className={`${headCellClass} text-right`}>Dato</th>
+              <th scope="col" className={`${headCellClass} text-left`}>Av</th>
+              {canEdit ? <th scope="col" className={`${headCellClass} w-10 px-2`} aria-label="Valg" /> : null}
             </tr>
           </thead>
-          <tbody className="divide-y divide-slate-100 bg-white">
+          <tbody>
             {isEmpty ? (
               <tr>
                 <td colSpan={columnCount} className="px-4 py-10 text-center text-slate-500">
@@ -656,26 +657,30 @@ function FolderContents({
                 key={child.id}
                 // Stop here, so the row's own menu opens and not the one for the open folder.
                 onContextMenu={(event) => onFolderContextMenu(event, child)}
-                className={`group hover:bg-slate-50 ${child.id === markedFolderId ? "bg-blue-50/60" : ""}`}
+                className={`group ${rowClass} hover:bg-slate-50 ${child.id === markedFolderId ? "bg-blue-50/60" : ""}`}
               >
-                <td className="px-4 py-3">
+                <td className={cellClass}>
                   <button
                     type="button"
                     onClick={() => onOpenFolder(child.id)}
-                    className="flex max-w-full cursor-pointer items-center gap-2 text-left font-semibold text-slate-900 hover:text-blue-700"
+                    className="flex max-w-full cursor-pointer items-center gap-2 text-left font-medium text-slate-900 underline-offset-2 hover:text-blue-700 hover:underline"
                   >
-                    <IconFolder className="h-5 w-5 shrink-0 text-slate-500" />
+                    <IconFolder className="h-4 w-4 shrink-0 text-slate-500" />
                     <span className="truncate">{child.name}</span>
                   </button>
                 </td>
-                <td className="px-4 py-3 text-slate-700">Mappe</td>
-                <td className="px-4 py-3 text-slate-500">{describeFolderSize(child)}</td>
-                <td className="whitespace-nowrap px-4 py-3 text-slate-700">
-                  {formatDate(child.createdAt, { showTime: false }) ?? "-"}
+                <td className={cellClass}>Mappe</td>
+                <td className={`${cellClass} whitespace-nowrap text-right tabular-nums text-slate-500`}>
+                  {describeFolderSize(child)}
                 </td>
-                <td className="px-4 py-3 text-slate-500">-</td>
+                <td className={`${cellClass} whitespace-nowrap text-right tabular-nums`}>
+                  {formatDate(child.createdAt, { showTime: false }) ?? <GridMuted>-</GridMuted>}
+                </td>
+                <td className={cellClass}>
+                  <GridMuted>-</GridMuted>
+                </td>
                 {canEdit ? (
-                  <td className="px-2 py-3">
+                  <td className="px-2 py-1.5 align-middle">
                     <button
                       type="button"
                       aria-label={`Valg for ${child.name}`}
@@ -694,25 +699,52 @@ function FolderContents({
               <tr
                 key={file.id}
                 onClick={() => onSelectFile(file.id)}
-                className={`cursor-default ${file.id === selectedFileId ? "bg-blue-50" : "hover:bg-slate-50"}`}
+                className={`cursor-default ${rowClass} ${file.id === selectedFileId ? "bg-blue-50" : "hover:bg-slate-50"}`}
               >
-                <td className="px-4 py-3">
-                  <span className="flex items-center gap-2 font-semibold text-slate-900">
-                    <IconFileText className="h-5 w-5 shrink-0 text-slate-400" />
+                <td className={cellClass}>
+                  <span className="flex items-center gap-2 font-medium text-slate-900">
+                    <IconFileText className="h-4 w-4 shrink-0 text-slate-400" />
                     <span className="truncate">{file.name}</span>
                   </span>
                 </td>
-                <td className="px-4 py-3 text-slate-700">{file.contentType ?? "-"}</td>
-                <td className="px-4 py-3 text-slate-700">{formatFileSize(file.sizeBytes)}</td>
-                <td className="whitespace-nowrap px-4 py-3 text-slate-700">
-                  {formatDate(file.createdAt, { showTime: false }) ?? "-"}
+                <td className={cellClass}>{file.contentType ?? <GridMuted>-</GridMuted>}</td>
+                <td className={`${cellClass} whitespace-nowrap text-right tabular-nums`}>
+                  {file.sizeBytes === null ? <GridMuted>-</GridMuted> : formatFileSize(file.sizeBytes)}
                 </td>
-                <td className="px-4 py-3 text-slate-700">{file.uploadedByName ?? "-"}</td>
-                {canEdit ? <td className="px-2 py-3" /> : null}
+                <td className={`${cellClass} whitespace-nowrap text-right tabular-nums`}>
+                  {formatDate(file.createdAt, { showTime: false }) ?? <GridMuted>-</GridMuted>}
+                </td>
+                <td className={cellClass}>{file.uploadedByName ?? <GridMuted>-</GridMuted>}</td>
+                {canEdit ? <td className="px-2 py-1.5" /> : null}
               </tr>
             ))}
           </tbody>
         </table>
+      </div>
+    </div>
+  );
+}
+
+/** While the folders are being fetched: the tree and the file list, with one grey bar per row. */
+function DocumentsSkeleton() {
+  return (
+    <div
+      role="status"
+      aria-busy="true"
+      aria-label="Laster prosjektdokumenter"
+      className={`grid gap-4 xl:grid-cols-[20rem_1fr] ${sectionMinHeightClass}`}
+    >
+      <div className="space-y-2 rounded-lg border border-slate-200 p-3">
+        {[0, 1, 2, 3, 4].map((index) => (
+          <SkeletonBar key={index} className={`h-6 ${index === 0 ? "" : "ml-5"}`} />
+        ))}
+      </div>
+      <div className="space-y-3">
+        <SkeletonBar className="h-7 w-48" />
+        <div className="overflow-hidden rounded-lg border border-slate-200">
+          <div className="h-9 border-b border-slate-200 bg-slate-50" />
+          <SkeletonRows rows={4} className="h-11 px-4" />
+        </div>
       </div>
     </div>
   );
@@ -723,9 +755,9 @@ function BusyOverlay({ label }: { label: string | null }) {
   return (
     <div
       role="status"
-      className="absolute inset-0 z-10 flex items-center justify-center gap-3 rounded-xl bg-white/75 text-sm font-medium text-slate-700"
+      className="absolute inset-0 z-10 flex items-center justify-center gap-3 rounded-lg bg-white/75 text-[13px] font-medium text-slate-700"
     >
-      <IconLoader2 className="h-6 w-6 animate-spin text-blue-600" />
+      <IconLoader2 className="h-5 w-5 animate-spin text-blue-600" />
       {label ?? "Lagrer..."}
     </div>
   );
@@ -746,7 +778,7 @@ function StatusBanner({
   return (
     <div
       role={tone === "error" ? "alert" : "status"}
-      className={`flex items-start gap-3 rounded-xl border py-3 pl-4 pr-2 text-sm ${className}`}
+      className={`flex items-start gap-3 rounded-lg border py-2 pl-3 pr-1.5 text-[13px] ${className}`}
     >
       <div className="min-w-0 flex-1 py-0.5">{children}</div>
       <button

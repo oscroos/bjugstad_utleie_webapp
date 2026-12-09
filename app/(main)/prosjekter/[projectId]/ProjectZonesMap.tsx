@@ -376,7 +376,7 @@ export default function ProjectZonesMap({
   return (
     <div
       ref={containerRef}
-      className="h-[480px] w-full overflow-hidden rounded-xl border border-slate-200 bg-slate-100"
+      className="h-[480px] w-full overflow-hidden rounded-lg border border-slate-200 bg-slate-100"
     />
   );
 }

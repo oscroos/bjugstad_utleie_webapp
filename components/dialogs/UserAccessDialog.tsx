@@ -6,8 +6,22 @@ import { useRouter } from "next/navigation";
 import DataGrid, { type GridColumn } from "@/components/DataGrid";
 import { GridAvatar, GridFact, GridFacts, GridMuted, GridPill } from "@/components/DataGridParts";
 import { useDialogs } from "@/components/dialogs/ConfirmDialog";
-import { DialogFrame, DialogMessage, DialogSection, DialogTable } from "@/components/dialogs/DialogFrame";
-import { destructiveIconButtonClass, standardButtonClass, standardButtonCompactClass } from "@/lib/buttonStyles";
+import {
+  DialogFactsSkeleton,
+  DialogFooterNote,
+  DialogFrame,
+  DialogMessage,
+  DialogNotice,
+  DialogRowsSkeleton,
+  DialogSection,
+  DialogSkeleton,
+} from "@/components/dialogs/DialogFrame";
+import {
+  destructiveIconButtonClass,
+  destructiveOutlineButtonClass,
+  standardButtonClass,
+  standardButtonCompactClass,
+} from "@/lib/buttonStyles";
 import { formatDisplay, formatPhone, formatDate } from "@/lib/formatters";
 
 // The popup for one user (admin): details, which companies the user can reach,
@@ -320,53 +334,64 @@ export default function UserAccessDialog({ userId, initialUser, onClose, onChang
   return (
     <DialogFrame
       kind="Bruker"
-      title={formatDisplay(user?.name, "Ukjent bruker")}
+      title={user ? formatDisplay(user.name, "Ukjent bruker") : loading ? null : "Ukjent bruker"}
       subtitle={`ID ${userId}`}
-      lead={<GridAvatar name={user?.name} seed={userId} size="lg" />}
+      lead={
+        user ? (
+          <GridAvatar name={user.name} seed={userId} size="lg" />
+        ) : (
+          <span aria-hidden="true" className="h-14 w-14 shrink-0 rounded-full bg-slate-200" />
+        )
+      }
       status={user ? <GridPill tone={isSuperAdmin ? "violet" : "slate"}>{formatRole(user.role)}</GridPill> : null}
       onClose={onClose}
-      footer={
-        ready ? (
-          <>
-            <button
-              type="button"
-              onClick={handleDelete}
-              disabled={saving}
-              className="inline-flex cursor-pointer items-center justify-center rounded-lg border border-red-200 bg-white px-4 py-2 text-sm font-semibold text-red-700 shadow-sm transition hover:bg-red-50 disabled:cursor-not-allowed disabled:opacity-50"
-            >
-              Slett bruker
-            </button>
-            <div className="flex flex-wrap items-center gap-3">
-              {saveError ?? deleteError ? (
-                <span role="alert" className="text-sm text-red-700">
-                  {saveError ?? deleteError}
-                </span>
-              ) : isDirty ? (
-                <span className="text-sm text-slate-500">Du har ulagrede endringer.</span>
-              ) : null}
-              <button type="button" onClick={handleSave} disabled={!isDirty || saving} className={standardButtonClass}>
-                {saving ? (
-                  <>
-                    <IconLoader2 className="h-4 w-4 animate-spin" />
-                    Lagrer...
-                  </>
-                ) : (
-                  "Lagre"
-                )}
-              </button>
-            </div>
-          </>
-        ) : undefined
+      closeLabel={ready && isDirty ? "Avbryt" : "Lukk"}
+      footerStart={
+        <button
+          type="button"
+          onClick={handleDelete}
+          disabled={!ready || saving}
+          className={destructiveOutlineButtonClass}
+        >
+          Slett bruker
+        </button>
+      }
+      footerNote={
+        !ready ? null : saveError ?? deleteError ? (
+          <DialogFooterNote tone="error">{saveError ?? deleteError}</DialogFooterNote>
+        ) : isDirty ? (
+          <DialogFooterNote>Du har ulagrede endringer.</DialogFooterNote>
+        ) : null
+      }
+      actions={
+        <button
+          type="button"
+          onClick={handleSave}
+          disabled={!ready || !isDirty || saving}
+          className={standardButtonClass}
+        >
+          {saving ? (
+            <>
+              <IconLoader2 className="h-4 w-4 animate-spin" />
+              Lagrer...
+            </>
+          ) : (
+            "Lagre"
+          )}
+        </button>
       }
     >
       {loading ? (
-        <div className="pt-3">
-          <DialogMessage tone="loading">Laster bruker og tilganger...</DialogMessage>
-        </div>
+        <DialogSkeleton label="Laster bruker og tilganger">
+          <DialogSection title="Generelt">
+            <DialogFactsSkeleton count={6} />
+          </DialogSection>
+          <DialogSection title="Kundetilganger">
+            <DialogRowsSkeleton rows={2} />
+          </DialogSection>
+        </DialogSkeleton>
       ) : error ? (
-        <div className="pt-3">
-          <DialogMessage tone="error">{error}</DialogMessage>
-        </div>
+        <DialogNotice tone="error">{error}</DialogNotice>
       ) : (
         <>
           <DialogSection title="Generelt">
@@ -417,16 +442,14 @@ export default function UserAccessDialog({ userId, initialUser, onClose, onChang
                 {entries.length === 0 ? (
                   <DialogMessage>Ingen registrerte tilganger for denne brukeren.</DialogMessage>
                 ) : (
-                  <DialogTable>
-                    <DataGrid
-                      embedded
-                      rows={entries}
-                      columns={accessColumns}
-                      getRowId={(access) => String(access.customerId)}
-                      pageSizeOptions={[10, 25, 50]}
-                      rowNoun="tilganger"
-                    />
-                  </DialogTable>
+                  <DataGrid
+                    embedded
+                    rows={entries}
+                    columns={accessColumns}
+                    getRowId={(access) => String(access.customerId)}
+                    pageSizeOptions={[10, 25, 50]}
+                    rowNoun="tilganger"
+                  />
                 )}
                 <AddAccessForm
                   onAddAccess={addEntry}

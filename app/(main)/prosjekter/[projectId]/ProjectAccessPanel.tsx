@@ -1,11 +1,29 @@
 "use client";
 
 import { useCallback, useEffect, useState, type ReactNode } from "react";
-import { IconAlertTriangle, IconLoader2, IconUserPlus, IconUsers, IconTrash } from "@tabler/icons-react";
+import { IconAlertTriangle, IconUserPlus, IconTrash } from "@tabler/icons-react";
+import DataGrid, { type GridColumn } from "@/components/DataGrid";
+import {
+  GridAvatar,
+  GridCard,
+  GridCardHeader,
+  GridMuted,
+  GridPill,
+  gridText,
+  type GridTone,
+} from "@/components/DataGridParts";
 import { useDialogs } from "@/components/dialogs/ConfirmDialog";
-import { destructiveIconButtonClass, standardButtonClass } from "@/lib/buttonStyles";
+import { SkeletonRows } from "@/components/SkeletonParts";
+import {
+  destructiveIconButtonSmallClass,
+  secondaryButtonSmallClass,
+  standardButtonCompactClass,
+} from "@/lib/buttonStyles";
 import { formatDate, formatPhone } from "@/lib/formatters";
 import type { ProjectAccessCandidate, ProjectAccessKind, ProjectAccessMember } from "@/lib/project-access";
+
+// The Brukertilganger sub-tab: who has access to the project, in the same grid
+// as the Brukere tab, with the row for adding a participant above the list.
 
 type AccessPayload = {
   members: ProjectAccessMember[];
@@ -21,16 +39,15 @@ const KIND_LABELS: Record<ProjectAccessKind, string> = {
   COMPANY_ADMIN: "Selskapsadmin",
 };
 
-const KIND_CLASSES: Record<ProjectAccessKind, string> = {
-  LEAD: "border-violet-200 bg-violet-50 text-violet-800",
-  PARTICIPANT: "border-blue-200 bg-blue-50 text-blue-800",
-  COMPANY_ADMIN: "border-amber-200 bg-amber-50 text-amber-800",
+const KIND_TONES: Record<ProjectAccessKind, GridTone> = {
+  LEAD: "violet",
+  PARTICIPANT: "blue",
+  COMPANY_ADMIN: "amber",
 };
 
-const secondaryButtonCompactClass =
-  "inline-flex cursor-pointer items-center justify-center gap-2 rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-semibold text-slate-700 shadow-sm transition hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-60";
+const fieldLabelClass = "block text-[11px] font-semibold uppercase tracking-wider text-slate-500";
 const selectClass =
-  "h-10 w-full rounded-lg border border-slate-300 bg-white px-3 text-sm shadow-sm focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-500/30 disabled:cursor-not-allowed disabled:bg-slate-50";
+  "h-9 w-full rounded-lg border border-slate-300 bg-white px-2.5 text-[13px] text-slate-900 shadow-sm focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-500/20 disabled:cursor-not-allowed disabled:bg-slate-50";
 
 export default function ProjectAccessPanel({
   projectId,
@@ -142,47 +159,150 @@ export default function ProjectAccessPanel({
   }
 
   const canManage = data?.canManage ?? false;
+  const viewerId = data?.viewerId;
+
+  const columns: GridColumn<ProjectAccessMember>[] = [
+    {
+      id: "name",
+      header: "Navn",
+      sortValue: (member) => member.name ?? null,
+      className: "max-w-[18rem]",
+      cell: (member) => (
+        <span className="flex items-center gap-2.5">
+          <GridAvatar name={member.name} seed={member.userId} />
+          <span className="truncate font-medium text-slate-900">{displayName(member.name)}</span>
+          {member.userId === viewerId ? (
+            <span className="rounded bg-blue-600 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-white">
+              Deg
+            </span>
+          ) : null}
+        </span>
+      ),
+    },
+    {
+      id: "phone",
+      header: "Telefon",
+      className: "whitespace-nowrap tabular-nums",
+      cell: (member) => (member.phone ? formatPhone(member.phone) : <GridMuted>-</GridMuted>),
+    },
+    {
+      id: "email",
+      header: "E-post",
+      sortValue: (member) => member.email ?? null,
+      className: "max-w-[16rem]",
+      cell: (member) => gridText(member.email, "block truncate"),
+    },
+    {
+      id: "kind",
+      header: "Rolle",
+      sortValue: (member) => KIND_LABELS[member.kind],
+      cell: (member) => <GridPill tone={KIND_TONES[member.kind]}>{KIND_LABELS[member.kind]}</GridPill>,
+    },
+    {
+      id: "access",
+      header: "Tilgang",
+      className: "min-w-[14rem]",
+      cell: (member) => (
+        <span className={member.hasAccess ? "text-slate-600" : "font-medium text-amber-700"}>{accessNote(member)}</span>
+      ),
+    },
+    {
+      id: "addedAt",
+      header: "Lagt til",
+      align: "right",
+      sortValue: (member) => (member.addedAt ? new Date(member.addedAt).getTime() : null),
+      className: "whitespace-nowrap",
+      cell: (member) =>
+        (member.addedAt ? formatDate(member.addedAt, { showTime: false }) : null) ?? <GridMuted>-</GridMuted>,
+    },
+  ];
+
+  if (canManage) {
+    columns.push({
+      id: "actions",
+      header: "",
+      align: "right",
+      className: "whitespace-nowrap",
+      cell: (member) => {
+        const canMakeLead = member.kind !== "LEAD" && member.hasAccess;
+        // The lead hands the role over before leaving, so a project is not left without one by accident.
+        const canRemove = member.isParticipant && !(member.kind === "LEAD" && member.userId === viewerId);
+        return (
+          <span className="flex justify-end gap-2">
+            {canMakeLead ? (
+              <button
+                type="button"
+                className={secondaryButtonSmallClass}
+                disabled={busy}
+                onClick={() => void makeLead(member)}
+              >
+                Gjør til prosjektleder
+              </button>
+            ) : null}
+            {canRemove ? (
+              <button
+                type="button"
+                className={destructiveIconButtonSmallClass}
+                aria-label="Fjern"
+                title="Fjern"
+                disabled={busy}
+                onClick={() => void removeParticipant(member)}
+              >
+                <IconTrash className="h-4 w-4" />
+              </button>
+            ) : null}
+          </span>
+        );
+      },
+    });
+  }
 
   return (
-    <section className="rounded-2xl border border-slate-200 bg-white shadow-sm">
-      <div className="border-b border-slate-100 px-6 py-4">
-        <h2 className="text-xl font-semibold text-slate-900">Brukertilganger</h2>
-        <p className="mt-0.5 text-sm text-slate-500">
-          Brukere i {customerName} som har tilgang til prosjektet. Systemadministratorer har tilgang til alle
-          prosjekter og vises bare her hvis de er prosjektleder.
-        </p>
-      </div>
+    <GridCard>
+      <GridCardHeader
+        title="Brukertilganger"
+        count={data ? data.members.length : undefined}
+        description={
+          <>
+            Brukere i {customerName} som har tilgang til prosjektet. Systemadministratorer har tilgang til alle
+            prosjekter og vises bare her hvis de er prosjektleder.
+          </>
+        }
+      />
 
       {loading ? (
-        <div className="flex items-center gap-3 px-6 py-8 text-sm text-slate-600">
-          <IconLoader2 className="h-5 w-5 animate-spin text-blue-600" />
-          Laster brukertilganger...
+        <div role="status" aria-busy="true" aria-label="Laster brukertilganger">
+          <div className="h-9 border-b border-slate-200 bg-slate-50" />
+          <SkeletonRows rows={4} className="h-11 px-5" />
         </div>
       ) : !data ? (
-        <div className="p-6">
+        <div className="p-5">
           <Notice tone="error">{error ?? "Kunne ikke hente brukertilganger."}</Notice>
         </div>
       ) : (
-        <div className="space-y-5 p-6">
-          {error ? <Notice tone="error">{error}</Notice> : null}
-          {message ? <Notice tone="success">{message}</Notice> : null}
-
-          {!data.hasLead ? (
-            <Notice tone="warning">
-              <IconAlertTriangle className="h-5 w-5 shrink-0" />
-              <span>
-                Prosjektet har ingen prosjektleder.
-                {canManage ? " Velg «Gjør til prosjektleder» på en bruker i listen." : ""}
-              </span>
-            </Notice>
+        <>
+          {error || message || !data.hasLead ? (
+            <div className="space-y-2 border-b border-slate-200 px-5 py-3">
+              {error ? <Notice tone="error">{error}</Notice> : null}
+              {message ? <Notice tone="success">{message}</Notice> : null}
+              {!data.hasLead ? (
+                <Notice tone="warning">
+                  <IconAlertTriangle className="h-4 w-4 shrink-0" />
+                  <span>
+                    Prosjektet har ingen prosjektleder.
+                    {canManage ? " Velg «Gjør til prosjektleder» på en bruker i listen." : ""}
+                  </span>
+                </Notice>
+              ) : null}
+            </div>
           ) : null}
 
           {canManage ? (
-            <div className="rounded-xl border border-slate-200 bg-slate-50 p-4">
-              <label htmlFor="access-candidate" className="text-sm font-semibold text-slate-900">
+            <div className="border-b border-slate-200 bg-slate-50/70 px-5 py-3">
+              <label htmlFor="access-candidate" className={fieldLabelClass}>
                 Legg til deltaker
               </label>
-              <div className="mt-2 flex flex-col gap-3 sm:flex-row">
+              <div className="mt-1 flex flex-col gap-3 sm:flex-row">
                 <select
                   id="access-candidate"
                   className={`${selectClass} sm:max-w-md`}
@@ -202,7 +322,7 @@ export default function ProjectAccessPanel({
                 </select>
                 <button
                   type="button"
-                  className={standardButtonClass}
+                  className={standardButtonCompactClass}
                   disabled={busy || !selectedUserId}
                   onClick={() => void addParticipant()}
                 >
@@ -219,93 +339,27 @@ export default function ProjectAccessPanel({
           ) : null}
 
           {data.members.length === 0 ? (
-            <div className="rounded-xl border border-slate-200 p-10 text-center">
-              <IconUsers className="mx-auto h-8 w-8 text-slate-300" />
-              <p className="mt-3 text-sm font-medium text-slate-700">Ingen brukere har tilgang ennå</p>
-              <p className="mt-1 text-sm text-slate-500">
+            <div className="px-5 py-8">
+              <p className="text-[13px] font-medium text-slate-700">Ingen brukere har tilgang ennå</p>
+              <p className="mt-1 text-[13px] text-slate-500">
                 {canManage
                   ? "Legg til deltakere fra selskapet for å gi dem tilgang til prosjektet."
                   : "Prosjektleder kan legge til deltakere."}
               </p>
             </div>
           ) : (
-            <div className="overflow-x-auto rounded-xl border border-slate-200">
-              <table className="min-w-full divide-y divide-slate-100 text-sm">
-                <thead className="bg-slate-50 text-left text-xs font-semibold uppercase tracking-wide text-slate-500">
-                  <tr>
-                    <th className="px-4 py-3">Navn</th>
-                    <th className="px-4 py-3">Kontakt</th>
-                    <th className="px-4 py-3">Rolle</th>
-                    <th className="px-4 py-3">Lagt til</th>
-                    {canManage ? <th className="px-4 py-3" aria-label="Handlinger" /> : null}
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100 bg-white">
-                  {data.members.map((member) => {
-                    const isViewer = member.userId === data.viewerId;
-                    const canMakeLead = member.kind !== "LEAD" && member.hasAccess;
-                    // The lead hands the role over before leaving, so a project is not left without one by accident.
-                    const canRemove = member.isParticipant && !(member.kind === "LEAD" && isViewer);
-
-                    return (
-                      <tr key={member.userId}>
-                        <td className="px-4 py-3 font-semibold text-slate-900">
-                          {displayName(member.name)}
-                          {isViewer ? <span className="ml-1 font-normal text-slate-500">(deg)</span> : null}
-                        </td>
-                        <td className="px-4 py-3 text-slate-700">
-                          <div>{formatPhone(member.phone)}</div>
-                          {member.email ? <div className="text-xs text-slate-500">{member.email}</div> : null}
-                        </td>
-                        <td className="px-4 py-3">
-                          <span
-                            className={`inline-flex whitespace-nowrap rounded-full border px-3 py-1 text-xs font-semibold ${KIND_CLASSES[member.kind]}`}
-                          >
-                            {KIND_LABELS[member.kind]}
-                          </span>
-                          <div className="mt-1 text-xs text-slate-500">{accessNote(member)}</div>
-                        </td>
-                        <td className="whitespace-nowrap px-4 py-3 text-slate-700">
-                          {member.addedAt ? formatDate(member.addedAt, { showTime: false }) ?? "-" : "-"}
-                        </td>
-                        {canManage ? (
-                          <td className="px-4 py-3">
-                            <div className="flex justify-end gap-2">
-                              {canMakeLead ? (
-                                <button
-                                  type="button"
-                                  className={secondaryButtonCompactClass}
-                                  disabled={busy}
-                                  onClick={() => void makeLead(member)}
-                                >
-                                  Gjør til prosjektleder
-                                </button>
-                              ) : null}
-                              {canRemove ? (
-                                <button
-                                  type="button"
-                                  className={destructiveIconButtonClass}
-                                  aria-label="Fjern"
-                                  title="Fjern"
-                                  disabled={busy}
-                                  onClick={() => void removeParticipant(member)}
-                                >
-                                  <IconTrash className="h-4 w-4" />
-                                </button>
-                              ) : null}
-                            </div>
-                          </td>
-                        ) : null}
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
+            <DataGrid
+              embedded
+              rows={data.members}
+              columns={columns}
+              getRowId={(member) => member.userId}
+              rowClassName={(member) => (member.userId === viewerId ? "bg-blue-50/60" : undefined)}
+              rowNoun="brukere"
+            />
           )}
-        </div>
+        </>
       )}
-    </section>
+    </GridCard>
   );
 }
 
@@ -326,7 +380,7 @@ function Notice({ tone, children }: { tone: "error" | "success" | "warning"; chi
   return (
     <div
       role={tone === "error" ? "alert" : "status"}
-      className={`flex items-center gap-2 rounded-xl border px-4 py-3 text-sm ${toneClass}`}
+      className={`flex items-center gap-2 rounded-lg border px-3 py-2 text-[13px] ${toneClass}`}
     >
       {children}
     </div>

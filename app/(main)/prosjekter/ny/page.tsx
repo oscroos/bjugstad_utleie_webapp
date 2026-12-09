@@ -27,9 +27,9 @@ export default async function NyttProsjektPage() {
           <Link href="/prosjekter" className="text-sm font-semibold text-blue-700 hover:text-blue-900">
             Tilbake til prosjekt
           </Link>
-          <section className="rounded-2xl border border-slate-200 bg-white p-8 shadow-sm">
-            <h1 className="text-2xl font-semibold text-slate-900">Ingen prosjektrettigheter</h1>
-            <p className="mt-2 text-sm text-slate-600">
+          <section className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-[0_1px_2px_rgba(15,23,42,0.05)] px-5 py-8">
+            <h1 className="text-sm font-semibold text-slate-900">Ingen prosjektrettigheter</h1>
+            <p className="mt-1 text-[13px] text-slate-500">
               Du må være selskapsadmin eller portaladmin for å opprette prosjekter.
             </p>
           </section>
@@ -62,7 +62,7 @@ export default async function NyttProsjektPage() {
   } catch (error) {
     return (
       <main className="p-8">
-        <section className="rounded-2xl border border-slate-200 bg-white shadow-sm">
+        <section className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-[0_1px_2px_rgba(15,23,42,0.05)]">
           <ErrorPanel
             withSidebar
             title="Kunne ikke laste prosjektoppsett"

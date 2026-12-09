@@ -1,10 +1,36 @@
 "use client";
 
-import DataTable, { type DataColumn } from "@/components/DataTable";
+import { useMemo, useState } from "react";
+import { AGREEMENT_STATUS, AgreementDuration, AgreementStatusPill } from "@/components/AgreementParts";
+import DataGrid, { type GridColumn } from "@/components/DataGrid";
+import {
+  GRID_TONES,
+  GridCard,
+  GridCardHeader,
+  GridMuted,
+  GridSearch,
+  GridSegments,
+  GridToolbar,
+  gridLinkClass,
+  gridText,
+  matchesSearch,
+  searchTextOf,
+} from "@/components/DataGridParts";
 import DialogFlowHost, { type DialogAgreementInput } from "@/components/dialogs/DialogFlowHost";
-import { formatDate } from "@/lib/formatters";
-import type { ProjectMachine } from "@/lib/projects";
+import {
+  getAgreementDurationDays,
+  getAgreementTiming,
+  type AgreementStatus,
+  type AgreementTiming,
+} from "@/lib/agreement-status";
 import type { AgreementPayload } from "@/lib/agreements";
+import { formatDate } from "@/lib/formatters";
+import { getOEMLogo } from "@/lib/get_OEM_logo";
+import type { ProjectMachine } from "@/lib/projects";
+
+// "Maskiner tilknyttet prosjektet": one row per machine on a rental agreement
+// marked with the project's number. Same grid, status pills and duration bar
+// as the Avtaler tab, so an agreement looks the same in both places.
 
 type ProjectMachinesSectionProps = {
   machines: ProjectMachine[];
@@ -13,168 +39,219 @@ type ProjectMachinesSectionProps = {
   viewer?: { id?: string | null; role?: string | null };
 };
 
+type Row = {
+  entry: ProjectMachine;
+  label: string;
+  timing: AgreementTiming;
+  startTime: number | null;
+  endTime: number | null;
+  /** Days the agreement has run: from its start until today, or until its end if it has ended. */
+  durationDays: number | null;
+  /** Everything the search field looks in, lower case. */
+  searchText: string;
+};
+
+/** The status filter above the grid. "current" is everything on an agreement that runs today. */
+type View = "current" | "upcoming" | "ended" | "all";
+
+const VIEW_MATCH: Record<View, (status: AgreementStatus) => boolean> = {
+  current: (status) => status === "ACTIVE" || status === "ENDING",
+  upcoming: (status) => status === "UPCOMING",
+  ended: (status) => status === "ENDED",
+  all: () => true,
+};
+
+const VIEW_LABELS: Array<{ value: View; label: string }> = [
+  { value: "all", label: "Alle" },
+  { value: "current", label: "På leie" },
+  { value: "upcoming", label: "Ikke startet" },
+  { value: "ended", label: "Avsluttet" },
+];
+
 export default function ProjectMachinesSection({
   machines,
   error,
   projectNumber,
   viewer,
 }: ProjectMachinesSectionProps) {
-  const activeCount = machines.filter((entry) => entry.isActive).length;
+  const [view, setView] = useState<View>("all");
+  const [search, setSearch] = useState("");
+
+  const rows = useMemo<Row[]>(() => {
+    const now = new Date();
+    return machines.map((entry) => {
+      const { agreement } = entry;
+      const label = machineLabel(entry);
+      return {
+        entry,
+        label,
+        timing: getAgreementTiming(agreement.startDate, agreement.endDate, now),
+        startTime: toTime(agreement.startDate),
+        endTime: toTime(agreement.endDate),
+        durationDays: getAgreementDurationDays(agreement.startDate, agreement.endDate, now),
+        searchText: searchTextOf([label, entry.machine.make, entry.machine.id, agreement.id, agreement.customerName]),
+      };
+    });
+  }, [machines]);
+
+  const counts = useMemo(() => {
+    const count = (match: (status: AgreementStatus) => boolean) => rows.filter((row) => match(row.timing.status)).length;
+    return {
+      current: count(VIEW_MATCH.current),
+      upcoming: count(VIEW_MATCH.upcoming),
+      ended: count(VIEW_MATCH.ended),
+      all: rows.length,
+    } satisfies Record<View, number>;
+  }, [rows]);
+
+  const visibleRows = useMemo(
+    () => rows.filter((row) => VIEW_MATCH[view](row.timing.status) && matchesSearch(row.searchText, search)),
+    [rows, search, view],
+  );
 
   return (
-    <section className="rounded-2xl border border-slate-200 bg-white shadow-sm">
-      <div className="flex flex-col gap-1 border-b border-slate-100 px-6 py-4 sm:flex-row sm:items-center sm:justify-between">
-        <div>
-          <h2 className="text-lg font-semibold text-slate-900">Maskiner tilknyttet prosjektet</h2>
-          <p className="mt-0.5 text-sm text-slate-500">
-            Hentet fra leieavtaler merket med prosjektnummer {projectNumber}.
-          </p>
-        </div>
-        {machines.length ? (
-          <span className="shrink-0 rounded-full bg-slate-100 px-3 py-1 text-xs font-semibold text-slate-700">
-            {activeCount} {activeCount === 1 ? "aktiv" : "aktive"} · {machines.length} totalt
-          </span>
-        ) : null}
-      </div>
+    <GridCard>
+      <GridCardHeader
+        title="Maskiner tilknyttet prosjektet"
+        count={error ? undefined : machines.length}
+        description={
+          <>
+            Hentet fra leieavtaler merket med prosjektnummer <span className="font-mono">{projectNumber}</span>.
+          </>
+        }
+      />
 
       {error ? (
-        <div className="px-6 py-8 text-sm text-slate-600">
-          <p className="font-medium text-slate-800">Kunne ikke hente maskiner fra avtaleregisteret.</p>
+        <div className="px-5 py-6 text-[13px]">
+          <p role="alert" className="font-medium text-red-700">
+            Kunne ikke hente maskiner fra avtaleregisteret.
+          </p>
           <p className="mt-1 text-slate-500">{error}</p>
         </div>
+      ) : machines.length === 0 ? (
+        <p className="px-5 py-6 text-[13px] text-slate-500">
+          Ingen maskiner er knyttet til dette prosjektet gjennom leieavtaler ennå.
+        </p>
       ) : (
         <DialogFlowHost viewer={viewer}>
           {({ openAgreement, openMachine }) => {
-            const columns: DataColumn<ProjectMachine>[] = [
+            const openRowMachine = (row: Row) =>
+              void openMachine(
+                row.entry.machine,
+                row.entry.agreement.customerName ?? null,
+                row.entry.agreement.customerId ?? null,
+              );
+
+            const columns: GridColumn<Row>[] = [
               {
                 id: "machine",
                 header: "Maskin",
-                accessor: (entry) => machineLabel(entry),
-                cell: (entry) => (
-                  <PillButton
-                    label={machineLabel(entry)}
-                    onClick={() =>
-                      void openMachine(
-                        entry.machine,
-                        entry.agreement.customerName ?? null,
-                        entry.agreement.customerId ?? null,
-                      )
-                    }
-                  />
-                ),
-                sortValue: (entry) => machineLabel(entry).toLowerCase(),
-                filterValue: (entry) => machineLabel(entry),
-                cellClassName: "min-w-[12rem]",
+                sortValue: (row) => row.label,
+                className: "min-w-[14rem]",
+                cell: (row) => {
+                  const logoSrc = getOEMLogo(row.entry.machine.make ?? row.label);
+                  return (
+                    <span className="flex items-center gap-3">
+                      <span className="flex h-8 w-8 shrink-0 items-center justify-center overflow-hidden rounded-md border border-slate-200 bg-white p-1">
+                        {logoSrc ? (
+                          // eslint-disable-next-line @next/next/no-img-element
+                          <img src={logoSrc} alt="" className="h-full w-full object-contain" />
+                        ) : (
+                          <span className="text-[9px] font-semibold uppercase tracking-wide text-slate-400">OEM</span>
+                        )}
+                      </span>
+                      <button type="button" onClick={() => openRowMachine(row)} title={row.label} className={gridLinkClass}>
+                        {row.label}
+                      </button>
+                    </span>
+                  );
+                },
               },
               {
                 id: "make",
                 header: "Merke",
-                accessor: (entry) => entry.machine.make ?? "-",
-                cell: (entry) => <span className="text-slate-700">{entry.machine.make ?? "-"}</span>,
-                sortValue: (entry) => (entry.machine.make ?? "").toLowerCase(),
-                filterValue: (entry) => entry.machine.make ?? "-",
+                sortValue: (row) => row.entry.machine.make ?? null,
+                cell: (row) => gridText(row.entry.machine.make),
               },
               {
                 id: "agreement",
                 header: "Avtale",
-                accessor: (entry) => entry.agreement.id,
-                cell: (entry) => (
-                  <PillButton
-                    label={entry.agreement.id}
-                    onClick={() => openAgreement(toDialogAgreement(entry.agreement))}
-                  />
+                sortValue: (row) => row.entry.agreement.id,
+                className: "whitespace-nowrap",
+                cell: (row) => (
+                  <button
+                    type="button"
+                    onClick={() => openAgreement(toDialogAgreement(row.entry.agreement))}
+                    className={`${gridLinkClass} font-mono text-[12.5px] font-semibold`}
+                  >
+                    {row.entry.agreement.id}
+                  </button>
                 ),
-                sortValue: (entry) => entry.agreement.id,
-                filterValue: (entry) => entry.agreement.id,
-                cellClassName: "whitespace-nowrap",
-              },
-              {
-                id: "startDate",
-                header: "Startdato",
-                accessor: (entry) => formatDate(entry.agreement.startDate, { showTime: false }) ?? "",
-                filterType: "date-range",
-                dateValue: (entry) => entry.agreement.startDate,
-                cell: (entry) => (
-                  <span className="tabular-nums text-slate-700">
-                    {formatDate(entry.agreement.startDate, { showTime: false }) ?? "-"}
-                  </span>
-                ),
-                sortValue: (entry) => toTimestamp(entry.agreement.startDate),
-                filterValue: (entry) => formatDate(entry.agreement.startDate, { showTime: false }) ?? "-",
-                cellClassName: "tabular-nums whitespace-nowrap",
-              },
-              {
-                id: "endDate",
-                header: "Sluttdato",
-                accessor: (entry) => formatDate(entry.agreement.endDate, { showTime: false }) ?? "",
-                filterType: "date-range",
-                dateValue: (entry) => entry.agreement.endDate,
-                cell: (entry) => (
-                  <span className="tabular-nums text-slate-700">
-                    {formatDate(entry.agreement.endDate, { showTime: false }) ?? "-"}
-                  </span>
-                ),
-                sortValue: (entry) => toTimestamp(entry.agreement.endDate),
-                filterValue: (entry) => formatDate(entry.agreement.endDate, { showTime: false }) ?? "-",
-                cellClassName: "tabular-nums whitespace-nowrap",
               },
               {
                 id: "status",
                 header: "Status",
-                accessor: (entry) => (entry.isActive ? "Aktiv leieavtale" : "Avsluttet"),
-                cell: (entry) => (
-                  <span
-                    className={`rounded-full px-2.5 py-1 text-xs font-semibold ${
-                      entry.isActive
-                        ? "bg-emerald-50 text-emerald-700 ring-1 ring-emerald-100"
-                        : "bg-slate-100 text-slate-600 ring-1 ring-slate-200"
-                    }`}
-                  >
-                    {entry.isActive ? "Aktiv leieavtale" : "Avsluttet"}
-                  </span>
-                ),
-                sortValue: (entry) => (entry.isActive ? 0 : 1),
-                filterValue: (entry) => (entry.isActive ? "Aktiv leieavtale" : "Avsluttet"),
+                sortValue: (row) => AGREEMENT_STATUS[row.timing.status].label,
+                cell: (row) => <AgreementStatusPill status={row.timing.status} />,
               },
               {
-                id: "actions",
-                header: "",
-                accessor: () => "",
-                cell: (entry) => (
-                  <div className="flex justify-end">
-                    <button
-                      type="button"
-                      onClick={() =>
-                        void openMachine(
-                          entry.machine,
-                          entry.agreement.customerName ?? null,
-                          entry.agreement.customerId ?? null,
-                        )
-                      }
-                      className="cursor-pointer rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 shadow-sm transition hover:bg-slate-50"
-                    >
-                      Maskinkort
-                    </button>
-                  </div>
-                ),
-                plain: true,
-                cellClassName: "whitespace-nowrap",
+                id: "startDate",
+                header: "Start",
+                align: "right",
+                sortValue: (row) => row.startTime,
+                className: "whitespace-nowrap",
+                cell: (row) => formatDate(row.entry.agreement.startDate, { showTime: false }) ?? <GridMuted>-</GridMuted>,
+              },
+              {
+                id: "endDate",
+                header: "Slutt",
+                align: "right",
+                sortValue: (row) => row.endTime,
+                className: "whitespace-nowrap",
+                cell: (row) => formatDate(row.entry.agreement.endDate, { showTime: false }) ?? <GridMuted>Åpen</GridMuted>,
+              },
+              {
+                id: "duration",
+                header: "Varighet",
+                sortValue: (row) => row.durationDays,
+                className: "whitespace-nowrap",
+                cell: (row) => <AgreementDuration timing={row.timing} durationDays={row.durationDays} />,
               },
             ];
 
             return (
-              <DataTable
-                data={machines}
+              <DataGrid
+                embedded
+                rows={visibleRows}
                 columns={columns}
-                getRowId={(entry) => entry.key}
-                squareTop
-                emptyMessage="Ingen maskiner er knyttet til dette prosjektet gjennom leieavtaler ennå."
+                getRowId={(row) => row.entry.key}
+                rowAccent={(row) => GRID_TONES[AGREEMENT_STATUS[row.timing.status].tone].accent}
+                resetPageKey={`${view}|${search}`}
+                pageSizeOptions={[10, 25, 50]}
+                rowNoun="maskiner"
+                emptyMessage={search.trim() ? "Ingen maskiner passer med søket." : "Ingen maskiner med denne statusen."}
+                toolbar={
+                  <GridToolbar>
+                    <GridSegments
+                      label="Filtrer på status"
+                      value={view}
+                      onChange={setView}
+                      options={VIEW_LABELS.map((option) => ({ ...option, count: counts[option.value] }))}
+                    />
+                    <GridSearch
+                      value={search}
+                      onChange={setSearch}
+                      placeholder="Søk på maskin, merke, avtale..."
+                      label="Søk i prosjektets maskiner"
+                    />
+                  </GridToolbar>
+                }
               />
             );
           }}
         </DialogFlowHost>
       )}
-    </section>
+    </GridCard>
   );
 }
 
@@ -182,18 +259,6 @@ function machineLabel(entry: ProjectMachine) {
   return (
     entry.machine.name?.trim() ||
     (entry.machine.id !== undefined ? `Maskin ${entry.machine.id}` : "Maskin")
-  );
-}
-
-function PillButton({ label, onClick }: { label: string; onClick?: () => void }) {
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      className="group inline-flex max-w-full cursor-pointer items-center gap-2 rounded-full border border-blue-200 bg-blue-50 px-3 py-1 text-left text-xs font-medium text-blue-800 transition hover:border-blue-300"
-    >
-      <span className="truncate font-semibold">{label}</span>
-    </button>
   );
 }
 
@@ -229,8 +294,8 @@ function toDialogAgreement(payload: AgreementPayload): DialogAgreementInput {
   };
 }
 
-function toTimestamp(value?: string | Date | null) {
-  if (!value) return 0;
-  const date = value instanceof Date ? value : new Date(value);
-  return Number.isNaN(date.getTime()) ? 0 : date.getTime();
+function toTime(value?: string | Date | null): number | null {
+  if (!value) return null;
+  const time = (value instanceof Date ? value : new Date(value)).getTime();
+  return Number.isNaN(time) ? null : time;
 }

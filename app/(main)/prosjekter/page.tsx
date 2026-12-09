@@ -34,7 +34,7 @@ export default async function ProsjekterPage({ searchParams }: PageProps) {
   } catch (error) {
     return (
       <main className="p-8">
-        <section className="rounded-2xl border border-slate-200 bg-white shadow-sm">
+        <section className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-[0_1px_2px_rgba(15,23,42,0.05)]">
           <ErrorPanel
             withSidebar
             title="Kunne ikke hente prosjekter"
@@ -67,18 +67,18 @@ export default async function ProsjekterPage({ searchParams }: PageProps) {
         ) : null}
       </header>
 
-      <section className="rounded-2xl border border-slate-200 bg-white p-10 text-center shadow-sm">
+      <section className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-[0_1px_2px_rgba(15,23,42,0.05)] px-5 py-10 text-center">
         {canCreateProject ? (
           <>
-            <h2 className="text-xl font-semibold text-slate-900">Ingen prosjekter ennå</h2>
-            <p className="mt-2 text-sm text-slate-600">
+            <h2 className="text-sm font-semibold text-slate-900">Ingen prosjekter ennå</h2>
+            <p className="mt-1 text-[13px] text-slate-500">
               Opprett første prosjekt for å fylle inn prosjektinfo og kontraktsmål.
             </p>
           </>
         ) : (
           <>
-            <h2 className="text-xl font-semibold text-slate-900">Ingen prosjekter tilgjengelig</h2>
-            <p className="mt-2 text-sm text-slate-600">
+            <h2 className="text-sm font-semibold text-slate-900">Ingen prosjekter tilgjengelig</h2>
+            <p className="mt-1 text-[13px] text-slate-500">
               Du har ikke tilgang til noen prosjekter ennå. Kontakt selskapsadministratoren din for å få tilgang.
             </p>
           </>

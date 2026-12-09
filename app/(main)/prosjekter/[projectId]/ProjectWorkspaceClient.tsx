@@ -1,23 +1,24 @@
 "use client";
 
 import { Suspense, use, useCallback, useEffect, useRef, useState } from "react";
-import type { ReactNode } from "react";
 import { useRouter } from "next/navigation";
+import { IconPencil, IconTarget, IconX } from "@tabler/icons-react";
+import DataGrid, { type GridColumn } from "@/components/DataGrid";
 import {
-  IconAlertTriangle,
-  IconCalendarEvent,
-  IconCash,
-  IconCheck,
-  IconFileText,
-  IconFolder,
-  IconHelp,
-  IconMap2,
-  IconMountain,
-  IconPencil,
-  IconTarget,
-  IconUsers,
-  IconX,
-} from "@tabler/icons-react";
+  GRID_TONES,
+  GridCard,
+  GridCardHeader,
+  GridFigure,
+  GridFigures,
+  GridPill,
+  type GridTone,
+} from "@/components/DataGridParts";
+import {
+  destructiveOutlineButtonSmallClass,
+  secondaryButtonClass,
+  secondaryButtonSmallClass,
+  secondaryIconButtonClass,
+} from "@/lib/buttonStyles";
 import { formatDate } from "@/lib/formatters";
 import {
   CLIENT_TYPE_LABELS,
@@ -37,6 +38,7 @@ import type {
 } from "@/lib/projects";
 import { MachinesSectionSkeleton } from "../ProjectSkeletons";
 import ProjectSwitcher from "../ProjectSwitcher";
+import { PROJECT_TABS, projectTabClass, type ProjectTab } from "../project-tabs";
 import ProjectAccessPanel from "./ProjectAccessPanel";
 import type { ProjectSetupSection } from "../ProjectSetupForm";
 import ProjectAboutSection from "./ProjectAboutSection";
@@ -62,19 +64,12 @@ type ProjectWorkspaceClientProps = {
   canEdit: boolean;
 };
 
-type ProjectTab = "info" | "map" | "masses" | "documents" | "access";
-
-const TABS: Array<{
-  id: ProjectTab;
-  label: string;
-  icon: ReactNode;
-}> = [
-  { id: "info", label: "Prosjektinfo", icon: <IconFolder className="h-5 w-5" /> },
-  { id: "map", label: "Anleggskart", icon: <IconMap2 className="h-5 w-5" /> },
-  { id: "masses", label: "Masse & lasslister", icon: <IconTarget className="h-5 w-5" /> },
-  { id: "documents", label: "Dokumenter", icon: <IconFileText className="h-5 w-5" /> },
-  { id: "access", label: "Brukertilganger", icon: <IconUsers className="h-5 w-5" /> },
-];
+/** The colour of the "avvik" pill in the header. */
+const DEVIATION_TONE: Record<ProjectWorkspace["deviations"]["level"], GridTone> = {
+  GREEN: "emerald",
+  YELLOW: "amber",
+  RED: "red",
+};
 
 /** What an edit button opens: the whole project, or one part of it. */
 type EditTarget = "all" | "kpis" | "masses";
@@ -84,9 +79,6 @@ const EDIT_TARGETS: Record<EditTarget, { title: string; sections: ProjectSetupSe
   kpis: { title: "Rediger kontraktsmål", sections: ["kpis"] },
   masses: { title: "Rediger masseplan", sections: ["masses"] },
 };
-
-const secondaryButtonClass =
-  "inline-flex items-center justify-center gap-2 rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-semibold text-slate-700 shadow-sm transition hover:bg-slate-50";
 
 export default function ProjectWorkspaceClient({
   project,
@@ -105,56 +97,52 @@ export default function ProjectWorkspaceClient({
 
   return (
     <main className="space-y-6 p-8">
-      <header className="space-y-4">
-        <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
-          <div className="min-w-0">
-            <ProjectSwitcher
-              currentProjectId={project.id}
-              currentProjectName={project.name}
-              projects={projects}
-              canCreateProject={canCreateProject}
-            />
-            <p className="mt-2 text-slate-600">
-              {project.projectNumber} · {project.customerName ?? `Kunde ${project.customerId}`}
-            </p>
-            <div className="mt-3 flex flex-wrap gap-2">
-              <span className="rounded-full bg-sky-50 px-3 py-1 text-xs font-semibold text-sky-700 ring-1 ring-sky-100">
-                {PROJECT_STATUS_LABELS[project.status as ProjectStatusValue] ?? project.status}
+      <header className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
+        <div className="min-w-0">
+          <ProjectSwitcher
+            currentProjectId={project.id}
+            currentProjectName={project.name}
+            projects={projects}
+            canCreateProject={canCreateProject}
+          />
+          <p className="mt-2 text-slate-600">
+            {project.projectNumber} · {project.customerName ?? `Kunde ${project.customerId}`}
+          </p>
+          <div className="mt-3 flex flex-wrap items-center gap-2">
+            <GridPill tone="sky">
+              {PROJECT_STATUS_LABELS[project.status as ProjectStatusValue] ?? project.status}
+            </GridPill>
+            <GridPill tone={DEVIATION_TONE[project.deviations.level]}>{project.deviations.label}</GridPill>
+            {project.clientName ? (
+              // The client is not a status, so it gets the neutral chip and not a pill.
+              <span
+                title="Byggherre"
+                className="rounded border border-slate-200 bg-white px-1.5 py-0.5 text-xs text-slate-700"
+              >
+                {project.clientName}
               </span>
-              <span className={`rounded-full px-3 py-1 text-xs font-semibold ${deviationClass(project.deviations.level)}`}>
-                {project.deviations.label}
-              </span>
-              {project.clientName ? (
-                <span className="rounded-full bg-slate-100 px-3 py-1 text-xs font-semibold text-slate-700">
-                  {project.clientName}
-                </span>
-              ) : null}
-            </div>
+            ) : null}
           </div>
-          {canEdit ? (
-            <button type="button" onClick={() => setEditTarget("all")} className={`${secondaryButtonClass} cursor-pointer`}>
-              <IconPencil className="h-4 w-4" />
-              Rediger prosjekt
-            </button>
-          ) : null}
         </div>
+        {canEdit ? (
+          <button type="button" onClick={() => setEditTarget("all")} className={`${secondaryButtonClass} shrink-0`}>
+            <IconPencil className="h-4 w-4" />
+            Rediger prosjekt
+          </button>
+        ) : null}
       </header>
 
-      <nav className="flex gap-2 overflow-x-auto border-b border-slate-200" aria-label="Prosjektfaner">
-        {TABS.map((tab) => {
-          const active = activeTab === tab.id;
+      <nav className="flex gap-1 overflow-x-auto border-b border-slate-200" aria-label="Prosjektfaner">
+        {PROJECT_TABS.map((tab) => {
+          const Icon = tab.icon;
           return (
             <button
               key={tab.id}
               type="button"
               onClick={() => setActiveTab(tab.id)}
-              className={`flex shrink-0 cursor-pointer items-center gap-2 border-b-2 px-4 py-3 text-sm font-semibold transition ${
-                active
-                  ? "border-blue-700 text-blue-700"
-                  : "border-transparent text-slate-600 hover:border-slate-300 hover:text-slate-900"
-              }`}
+              className={`${projectTabClass(activeTab === tab.id)} cursor-pointer`}
             >
-              {tab.icon}
+              <Icon className="h-4 w-4" />
               {tab.label}
             </button>
           );
@@ -248,11 +236,10 @@ function ProjectInfoTab({
     : "";
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-4">
       {/* Key figures */}
-      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        <StatTile
-          icon={<IconCash className="h-5 w-5" />}
+      <GridFigures>
+        <GridFigure
           tone="blue"
           label="Kontraktssum"
           value={project.contractSizeNok === null ? "Ikke satt" : formatCurrency(project.contractSizeNok)}
@@ -264,26 +251,21 @@ function ProjectInfoTab({
               : "Kontraktstype ikke satt"
           }
         />
-        <StatTile
-          icon={<IconCalendarEvent className="h-5 w-5" />}
-          tone="violet"
-          label="Fremdrift"
-          value={timeline.headline}
-          detail={timeline.detail}
-        >
-          {timeline.percent !== null ? (
-            <ProgressBar percent={timeline.percent} className="bg-violet-500" />
-          ) : null}
-        </StatTile>
-        <StatTile
-          icon={<IconTarget className="h-5 w-5" />}
-          tone={kpiCounts.breach ? "red" : kpiCounts.warning || kpiCounts.missing ? "amber" : "emerald"}
-          label="Kontraktsmål"
-          value={
+        <GridFigure tone="violet" label="Fremdrift" value={timeline.headline} detail={timeline.detail}>
+          {timeline.percent !== null ? <ProgressBar percent={timeline.percent} className="bg-violet-500" /> : null}
+        </GridFigure>
+        <GridFigure
+          tone={
             project.kpis.length === 0
-              ? "Ingen"
-              : `${kpiCounts.ok} av ${project.kpis.length} OK`
+              ? "slate"
+              : kpiCounts.breach
+                ? "red"
+                : kpiCounts.warning || kpiCounts.missing
+                  ? "amber"
+                  : "emerald"
           }
+          label="Kontraktsmål"
+          value={project.kpis.length === 0 ? "Ingen" : `${kpiCounts.ok} av ${project.kpis.length} OK`}
           detail={
             project.kpis.length === 0
               ? "Ingen mål registrert"
@@ -297,17 +279,17 @@ function ProjectInfoTab({
           }
         >
           {project.kpis.length > 0 ? (
-            <div className="flex h-2 w-full overflow-hidden rounded-full bg-slate-100">
-              {kpiCounts.ok ? <div className="bg-emerald-500" style={{ flex: kpiCounts.ok }} /> : null}
-              {kpiCounts.warning ? <div className="bg-amber-400" style={{ flex: kpiCounts.warning }} /> : null}
-              {kpiCounts.breach ? <div className="bg-red-500" style={{ flex: kpiCounts.breach }} /> : null}
-              {kpiCounts.missing ? <div className="bg-slate-300" style={{ flex: kpiCounts.missing }} /> : null}
-            </div>
+            // One segment per status, as wide as the number of goals with that status.
+            <span className="flex h-1.5 w-full overflow-hidden rounded-full bg-slate-100">
+              {kpiCounts.ok ? <span className="bg-emerald-500" style={{ flex: kpiCounts.ok }} /> : null}
+              {kpiCounts.warning ? <span className="bg-amber-500" style={{ flex: kpiCounts.warning }} /> : null}
+              {kpiCounts.breach ? <span className="bg-red-500" style={{ flex: kpiCounts.breach }} /> : null}
+              {kpiCounts.missing ? <span className="bg-slate-300" style={{ flex: kpiCounts.missing }} /> : null}
+            </span>
           ) : null}
-        </StatTile>
-        <StatTile
-          icon={<IconMountain className="h-5 w-5" />}
-          tone="teal"
+        </GridFigure>
+        <GridFigure
+          tone="sky"
           label="Masseplan"
           value={
             project.massTypes.length === 0
@@ -320,10 +302,10 @@ function ProjectInfoTab({
               : `${formatNumber(massPlan.plannedIn)} ${massUnit} inn · ${formatNumber(massPlan.plannedOut)} ${massUnit} ut`
           }
         />
-      </div>
+      </GridFigures>
 
       {/* Project facts and contract goals */}
-      <div className="grid gap-6 xl:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
+      <div className="grid gap-4 xl:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
         <ProjectAboutSection project={project} canEdit={canEdit} onSaved={onSaved} />
 
         {/*
@@ -332,30 +314,30 @@ function ProjectInfoTab({
           calculation); on narrow screens it has a fixed maximum. The goals scroll inside.
         */}
         <div className="relative">
-        <section className="flex max-h-[34rem] flex-col rounded-2xl border border-slate-200 bg-white shadow-sm xl:absolute xl:inset-0 xl:max-h-none">
-          <div className="flex shrink-0 items-center justify-between border-b border-slate-100 px-6 py-4">
-            <div>
-              <h2 className="text-lg font-semibold text-slate-900">Kontraktsmål</h2>
-              <p className="mt-0.5 text-sm text-slate-500">Målt verdi mot kontraktsfestet grense.</p>
-            </div>
-            {canEdit ? <EditIconButton label="Rediger kontraktsmål" onClick={() => onEdit("kpis")} /> : null}
-          </div>
-          {project.kpis.length === 0 ? (
-            <div className="p-10 text-center">
-              <IconTarget className="mx-auto h-8 w-8 text-slate-300" />
-              <p className="mt-3 text-sm font-medium text-slate-700">Ingen kontraktsmål registrert</p>
-              <p className="mt-1 text-sm text-slate-500">
-                Legg inn mål for CO2, tomgang, drivstoff eller massegjenbruk for å følge opp kontrakten.
-              </p>
-            </div>
-          ) : (
-            <div className="grid min-h-0 flex-1 content-start gap-4 overflow-y-auto p-5">
-              {project.kpis.map((kpi) => (
-                <KpiCard key={kpi.id} kpi={kpi} />
-              ))}
-            </div>
-          )}
-        </section>
+          <GridCard className="flex max-h-[34rem] flex-col xl:absolute xl:inset-0 xl:max-h-none">
+            <GridCardHeader
+              title="Kontraktsmål"
+              count={project.kpis.length}
+              description="Målt verdi mot kontraktsfestet grense."
+            >
+              {canEdit ? <EditIconButton label="Rediger kontraktsmål" onClick={() => onEdit("kpis")} /> : null}
+            </GridCardHeader>
+            {project.kpis.length === 0 ? (
+              <div className="px-5 py-10 text-center">
+                <IconTarget className="mx-auto h-7 w-7 text-slate-300" />
+                <p className="mt-3 text-[13px] font-medium text-slate-700">Ingen kontraktsmål registrert</p>
+                <p className="mt-1 text-[13px] text-slate-500">
+                  Legg inn mål for CO2, tomgang, drivstoff eller massegjenbruk for å følge opp kontrakten.
+                </p>
+              </div>
+            ) : (
+              <ul className="min-h-0 flex-1 divide-y divide-slate-100 overflow-y-auto">
+                {project.kpis.map((kpi) => (
+                  <KpiRow key={kpi.id} kpi={kpi} />
+                ))}
+              </ul>
+            )}
+          </GridCard>
         </div>
       </div>
 
@@ -376,13 +358,7 @@ function ProjectInfoTab({
  */
 function EditIconButton({ label, onClick }: { label: string; onClick: () => void }) {
   return (
-    <button
-      type="button"
-      onClick={onClick}
-      aria-label={label}
-      title={label}
-      className="inline-flex h-9 w-9 shrink-0 cursor-pointer items-center justify-center rounded-lg border border-slate-300 bg-white text-slate-700 shadow-sm transition hover:bg-slate-50"
-    >
+    <button type="button" onClick={onClick} aria-label={label} title={label} className={secondaryIconButtonClass}>
       <IconPencil className="h-4 w-4" />
     </button>
   );
@@ -408,119 +384,70 @@ function StreamedMachinesSection({
   );
 }
 
-const STAT_TONES = {
-  blue: "bg-blue-50 text-blue-700",
-  violet: "bg-violet-50 text-violet-700",
-  emerald: "bg-emerald-50 text-emerald-700",
-  amber: "bg-amber-50 text-amber-700",
-  red: "bg-red-50 text-red-700",
-  teal: "bg-teal-50 text-teal-700",
-} as const;
-
-function StatTile({
-  icon,
-  tone,
-  label,
-  value,
-  detail,
-  children,
-}: {
-  icon: ReactNode;
-  tone: keyof typeof STAT_TONES;
-  label: string;
-  value: string;
-  detail: string;
-  children?: ReactNode;
-}) {
-  return (
-    <div className="flex flex-col gap-3 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
-      <div className="flex items-center gap-3">
-        <span className={`inline-flex h-9 w-9 items-center justify-center rounded-lg ${STAT_TONES[tone]}`}>
-          {icon}
-        </span>
-        <span className="text-xs font-semibold uppercase tracking-wide text-slate-500">{label}</span>
-      </div>
-      <div>
-        <div className="text-2xl font-semibold tabular-nums text-slate-900">{value}</div>
-        <div className="mt-1 text-sm text-slate-500">{detail}</div>
-      </div>
-      {children}
-    </div>
-  );
-}
-
 function ProgressBar({ percent, className }: { percent: number; className: string }) {
   const clamped = Math.max(0, Math.min(100, percent));
   return (
-    <div className="h-2 w-full overflow-hidden rounded-full bg-slate-100">
-      <div className={`h-full rounded-full ${className}`} style={{ width: `${clamped}%` }} />
-    </div>
+    <span className="block h-1.5 w-full overflow-hidden rounded-full bg-slate-100">
+      <span className={`block h-full rounded-full ${className}`} style={{ width: `${clamped}%` }} />
+    </span>
   );
 }
 
-function KpiCard({ kpi }: { kpi: ProjectWorkspace["kpis"][number] }) {
+type Kpi = ProjectWorkspace["kpis"][number];
+
+const KPI_TONE: Record<Kpi["status"], GridTone> = {
+  OK: "emerald",
+  WARNING: "amber",
+  BREACH: "red",
+  DATA_MISSING: "slate",
+};
+
+/** One contract goal: what it is, where it stands, and the measured value against the limit. */
+function KpiRow({ kpi }: { kpi: Kpi }) {
   const direction = KPI_METRIC_OPTIONS.find((option) => option.value === kpi.metric)?.direction ?? "MAX";
   const hasData = kpi.status !== "DATA_MISSING" && kpi.currentValue !== null;
   const ratio =
     hasData && kpi.targetValue > 0 ? (kpi.currentValue as number) / kpi.targetValue : null;
   const percent = ratio === null ? 0 : Math.min(100, ratio * 100);
-  const barClass =
-    kpi.status === "BREACH"
-      ? "bg-red-500"
-      : kpi.status === "WARNING"
-        ? "bg-amber-400"
-        : kpi.status === "OK"
-          ? "bg-emerald-500"
-          : "bg-slate-300";
-  const StatusIcon =
-    kpi.status === "BREACH" ? IconAlertTriangle : kpi.status === "WARNING" ? IconAlertTriangle : kpi.status === "OK" ? IconCheck : IconHelp;
+  const tone = KPI_TONE[kpi.status];
 
   return (
-    <div className={`rounded-xl border p-4 ${kpiCardClass(kpi.status)}`}>
+    // The coloured edge is the same status marker as at the start of a table row.
+    <li className="px-5 py-3" style={{ boxShadow: `inset 3px 0 0 ${GRID_TONES[tone].accent}` }}>
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0">
-          <div className="truncate font-semibold text-slate-900">{kpi.label}</div>
-          <div className="text-xs text-slate-500">
+          <div className="truncate text-[13px] font-semibold text-slate-900">{kpi.label}</div>
+          <div className="truncate text-xs text-slate-500">
             {KPI_METRIC_LABELS[kpi.metric] ?? kpi.metric}
             {kpi.contractRef ? ` · ${kpi.contractRef}` : ""}
           </div>
         </div>
-        <span
-          className={`inline-flex shrink-0 items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-semibold ${kpiStatusClass(kpi.status)}`}
-        >
-          <StatusIcon className="h-3.5 w-3.5" />
-          {kpi.statusLabel}
-        </span>
+        <GridPill tone={tone}>{kpi.statusLabel}</GridPill>
       </div>
 
-      <div className="mt-4 flex items-baseline gap-1.5">
-        <span className="text-2xl font-semibold tabular-nums text-slate-900">
+      <div className="mt-2 flex items-baseline gap-1.5">
+        <span className="text-xl font-semibold leading-7 tracking-tight tabular-nums text-slate-900">
           {hasData ? formatNumber(kpi.currentValue as number) : "–"}
         </span>
-        <span className="text-sm text-slate-500">
+        <span className="text-xs tabular-nums text-slate-500">
           / {formatNumber(kpi.targetValue)} {kpi.unit}
         </span>
       </div>
 
-      <div className="mt-2">
-        <ProgressBar percent={percent} className={barClass} />
-        <div className="mt-1 text-xs text-slate-500">
+      <div className="mt-1.5 flex items-center gap-3">
+        <span className="min-w-0 flex-1">
+          <ProgressBar percent={percent} className={GRID_TONES[tone].bar} />
+        </span>
+        <span className="shrink-0 text-xs tabular-nums text-slate-500">
           {!hasData
             ? "Ingen måledata ennå"
             : direction === "MAX"
               ? `${formatNumber(percent)} % av grensen brukt`
               : `${formatNumber(percent)} % av minstekravet nådd`}
-        </div>
+        </span>
       </div>
-    </div>
+    </li>
   );
-}
-
-function kpiCardClass(status: ProjectWorkspace["kpis"][number]["status"]) {
-  if (status === "BREACH") return "border-red-200 bg-red-50/40";
-  if (status === "WARNING") return "border-amber-200 bg-amber-50/40";
-  if (status === "DATA_MISSING") return "border-slate-200 bg-slate-50";
-  return "border-emerald-200 bg-emerald-50/30";
 }
 
 function computeTimeline(startDate: string | null, endDate: string | null) {
@@ -606,41 +533,34 @@ function ProjectMapTab({
   }, [machinePositionsPromise]);
 
   return (
-    <section className="rounded-2xl border border-slate-200 bg-white shadow-sm">
-      <div className="flex items-center justify-between gap-3 border-b border-slate-100 px-6 py-4">
-        <div>
-          <h2 className="text-xl font-semibold text-slate-900">Anleggskart</h2>
-          <p className="mt-0.5 text-sm text-slate-500">
-            {[
-              formatAddressInline(project) !== "-" ? formatAddressInline(project) : null,
-              machines === null ? null : countLabel(machines.length, "maskin", "maskiner"),
-              countLabel(project.zones.length, "sone", "soner"),
-            ]
-              .filter(Boolean)
-              .join(" · ")}
-          </p>
-        </div>
+    <GridCard>
+      <GridCardHeader
+        title="Anleggskart"
+        description={[
+          formatAddressInline(project) !== "-" ? formatAddressInline(project) : null,
+          machines === null ? null : countLabel(machines.length, "maskin", "maskiner"),
+          countLabel(project.zones.length, "sone", "soner"),
+        ]
+          .filter(Boolean)
+          .join(" · ")}
+      >
         {!canEdit ? null : editing ? (
           <button
             type="button"
             onClick={() => cancelEditingRef.current?.()}
-            className="inline-flex shrink-0 cursor-pointer items-center justify-center gap-2 rounded-lg border border-red-200 bg-white px-4 py-2 text-sm font-semibold text-red-700 shadow-sm transition hover:bg-red-50"
+            className={destructiveOutlineButtonSmallClass}
           >
             <IconX className="h-4 w-4" />
             Avbryt redigering
           </button>
         ) : (
-          <button
-            type="button"
-            onClick={() => setEditing(true)}
-            className={`${secondaryButtonClass} shrink-0 cursor-pointer`}
-          >
+          <button type="button" onClick={() => setEditing(true)} className={secondaryButtonSmallClass}>
             <IconPencil className="h-4 w-4" />
             Rediger soner
           </button>
         )}
-      </div>
-      <div className="p-6">
+      </GridCardHeader>
+      <div className="p-5">
         {project.zones.length > 0 ? (
           <ProjectZonesEditor
             key={project.id}
@@ -669,7 +589,7 @@ function ProjectMapTab({
           </Suspense>
         )}
       </div>
-    </section>
+    </GridCard>
   );
 }
 
@@ -706,14 +626,55 @@ function ZonesEditorWithFallbackCenter({
   );
 }
 
+/** Stands in for the map while its starting point is being worked out: a grey block of the map's size. */
 function MapAreaSkeleton() {
   return (
-    <div className="flex h-[480px] w-full items-center justify-center gap-3 rounded-xl border border-slate-200 bg-slate-100 text-sm text-slate-500">
-      <div className="h-5 w-5 animate-spin rounded-full border-2 border-slate-200 border-t-blue-600" />
-      Laster kart...
-    </div>
+    <div
+      role="status"
+      aria-busy="true"
+      aria-label="Laster kart"
+      className="h-[480px] w-full rounded-lg border border-slate-200 bg-slate-100"
+    />
   );
 }
+
+type MassType = ProjectWorkspace["massTypes"][number];
+
+const MASS_COLUMNS: GridColumn<MassType>[] = [
+  {
+    id: "name",
+    header: "Massetype",
+    sortValue: (massType) => massType.name,
+    cell: (massType) => <span className="font-medium text-slate-900">{massType.name}</span>,
+  },
+  {
+    id: "unit",
+    header: "Enhet",
+    sortValue: (massType) => massType.unit,
+    cell: (massType) => massType.unit,
+  },
+  {
+    id: "tonnPerM3",
+    header: "Tonn/m3",
+    align: "right",
+    sortValue: (massType) => massType.tonnPerM3,
+    cell: (massType) => formatNumber(massType.tonnPerM3),
+  },
+  {
+    id: "plannedIn",
+    header: "Plan inn",
+    align: "right",
+    sortValue: (massType) => massType.plannedIn,
+    cell: (massType) => formatNumber(massType.plannedIn),
+  },
+  {
+    id: "plannedOut",
+    header: "Plan ut",
+    align: "right",
+    sortValue: (massType) => massType.plannedOut,
+    cell: (massType) => formatNumber(massType.plannedOut),
+  },
+];
 
 function ProjectMassesTab({
   project,
@@ -725,44 +686,19 @@ function ProjectMassesTab({
   onEdit: (target: EditTarget) => void;
 }) {
   return (
-    <section className="rounded-2xl border border-slate-200 bg-white shadow-sm">
-      <div className="flex flex-col gap-3 border-b border-slate-100 px-6 py-4 sm:flex-row sm:items-center sm:justify-between">
-        <h2 className="text-xl font-semibold text-slate-900">Masse & lasslister</h2>
+    <GridCard>
+      <GridCardHeader title="Masse & lasslister" count={project.massTypes.length}>
         {canEdit ? <EditIconButton label="Rediger masseplan" onClick={() => onEdit("masses")} /> : null}
-      </div>
-      <div className="overflow-x-auto">
-        <table className="min-w-full divide-y divide-slate-100 text-sm">
-          <thead className="bg-slate-50 text-left text-xs font-semibold uppercase tracking-wide text-slate-500">
-            <tr>
-              <th className="px-6 py-3">Massetype</th>
-              <th className="px-4 py-3">Enhet</th>
-              <th className="px-4 py-3">Tonn/m3</th>
-              <th className="px-4 py-3">Plan inn</th>
-              <th className="px-6 py-3">Plan ut</th>
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-slate-100 bg-white">
-            {project.massTypes.length === 0 ? (
-              <tr>
-                <td colSpan={5} className="px-6 py-8 text-center text-slate-500">
-                  Ingen massetyper valgt.
-                </td>
-              </tr>
-            ) : (
-              project.massTypes.map((massType) => (
-                <tr key={massType.id}>
-                  <td className="px-6 py-4 font-semibold text-slate-900">{massType.name}</td>
-                  <td className="px-4 py-4 text-slate-700">{massType.unit}</td>
-                  <td className="px-4 py-4 tabular-nums text-slate-700">{formatNumber(massType.tonnPerM3)}</td>
-                  <td className="px-4 py-4 tabular-nums text-slate-700">{formatNumber(massType.plannedIn)}</td>
-                  <td className="px-6 py-4 tabular-nums text-slate-700">{formatNumber(massType.plannedOut)}</td>
-                </tr>
-              ))
-            )}
-          </tbody>
-        </table>
-      </div>
-    </section>
+      </GridCardHeader>
+      <DataGrid
+        embedded
+        rows={project.massTypes}
+        columns={MASS_COLUMNS}
+        getRowId={(massType) => massType.id}
+        emptyMessage="Ingen massetyper valgt."
+        rowNoun="massetyper"
+      />
+    </GridCard>
   );
 }
 
@@ -803,17 +739,4 @@ function formatCurrency(value: number | null) {
 
 function formatNumber(value: number) {
   return new Intl.NumberFormat("nb-NO", { maximumFractionDigits: 2 }).format(value);
-}
-
-function deviationClass(level: ProjectWorkspace["deviations"]["level"]) {
-  if (level === "RED") return "bg-red-50 text-red-700 ring-1 ring-red-100";
-  if (level === "YELLOW") return "bg-amber-50 text-amber-700 ring-1 ring-amber-100";
-  return "bg-emerald-50 text-emerald-700 ring-1 ring-emerald-100";
-}
-
-function kpiStatusClass(status: ProjectWorkspace["kpis"][number]["status"]) {
-  if (status === "BREACH") return "bg-red-50 text-red-700 ring-1 ring-red-100";
-  if (status === "WARNING") return "bg-amber-50 text-amber-700 ring-1 ring-amber-100";
-  if (status === "DATA_MISSING") return "bg-slate-100 text-slate-700 ring-1 ring-slate-200";
-  return "bg-emerald-50 text-emerald-700 ring-1 ring-emerald-100";
 }

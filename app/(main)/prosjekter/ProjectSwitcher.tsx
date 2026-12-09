@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { IconCheck, IconChevronDown, IconPlus, IconSearch } from "@tabler/icons-react";
+import { GridPill } from "@/components/DataGridParts";
 import { LAST_PROJECT_COOKIE, LAST_PROJECT_COOKIE_MAX_AGE_SECONDS } from "@/lib/constants";
 import { PROJECT_STATUS_LABELS, type ProjectStatusValue } from "@/lib/project-status";
 import type { ProjectListItem } from "@/lib/projects";
@@ -126,22 +127,22 @@ export default function ProjectSwitcher({
       </button>
 
       {open ? (
-        <div className="absolute left-0 z-30 mt-2 w-[min(32rem,calc(100vw-4rem))] overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-xl">
-          <div className="relative border-b border-slate-100 p-3">
-            <IconSearch className="pointer-events-none absolute left-6 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+        <div className="absolute left-0 z-30 mt-2 w-[min(32rem,calc(100vw-4rem))] overflow-hidden rounded-xl border border-slate-200 bg-white shadow-xl ring-1 ring-slate-900/5">
+          <div className="relative border-b border-slate-200 p-2.5">
+            <IconSearch className="pointer-events-none absolute left-5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
             <input
               ref={searchRef}
               value={query}
               onChange={(event) => setQuery(event.target.value)}
               onKeyDown={handleSearchKeyDown}
               placeholder="Søk på prosjektnummer, navn, kunde eller sted"
-              className="h-10 w-full rounded-lg border border-slate-300 bg-white pl-9 pr-3 text-sm shadow-sm focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-500/30"
+              className="h-8 w-full rounded-lg border border-slate-300 bg-white pl-8 pr-3 text-[13px] text-slate-900 placeholder:text-slate-400 focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-500/20"
             />
           </div>
 
           <ul ref={listRef} role="listbox" aria-label="Prosjekter" className="max-h-80 overflow-y-auto py-1">
             {filteredProjects.length === 0 ? (
-              <li className="px-4 py-6 text-center text-sm text-slate-500">Ingen prosjekter matcher søket.</li>
+              <li className="px-4 py-6 text-center text-[13px] text-slate-500">Ingen prosjekter matcher søket.</li>
             ) : (
               filteredProjects.map((project, index) => {
                 const isCurrent = project.id === currentProjectId;
@@ -154,12 +155,12 @@ export default function ProjectSwitcher({
                     aria-selected={isCurrent}
                     onMouseEnter={() => setHighlightedIndex(index)}
                     onClick={() => selectProject(project.id)}
-                    className={`flex cursor-pointer items-center gap-3 px-4 py-2.5 ${
+                    className={`flex cursor-pointer items-center gap-3 px-4 py-2 ${
                       isHighlighted ? "bg-slate-100" : ""
                     }`}
                   >
                     <div className="min-w-0 flex-1">
-                      <div className={`truncate text-sm ${isCurrent ? "font-semibold text-slate-900" : "font-medium text-slate-800"}`}>
+                      <div className={`truncate text-[13px] ${isCurrent ? "font-semibold text-slate-900" : "font-medium text-slate-800"}`}>
                         {project.projectNumber} · {project.name}
                       </div>
                       <div className="truncate text-xs text-slate-500">
@@ -168,8 +169,10 @@ export default function ProjectSwitcher({
                           .join(" · ")}
                       </div>
                     </div>
-                    <span className="shrink-0 rounded-full bg-sky-50 px-2 py-0.5 text-[11px] font-semibold text-sky-700">
-                      {PROJECT_STATUS_LABELS[project.status as ProjectStatusValue] ?? project.status}
+                    <span className="shrink-0">
+                      <GridPill tone="sky">
+                        {PROJECT_STATUS_LABELS[project.status as ProjectStatusValue] ?? project.status}
+                      </GridPill>
                     </span>
                     {isCurrent ? <IconCheck className="h-4 w-4 shrink-0 text-blue-700" /> : null}
                   </li>
@@ -179,11 +182,11 @@ export default function ProjectSwitcher({
           </ul>
 
           {canCreateProject ? (
-            <div className="border-t border-slate-100 p-2">
+            <div className="border-t border-slate-200 bg-slate-50/70 p-1.5">
               <Link
                 href="/prosjekter/ny"
                 onClick={() => setOpen(false)}
-                className="flex items-center gap-2 rounded-lg px-3 py-2 text-sm font-semibold text-blue-700 transition hover:bg-blue-50"
+                className="flex items-center gap-2 rounded-md px-2.5 py-1.5 text-[13px] font-semibold text-blue-700 transition hover:bg-blue-50"
               >
                 <IconPlus className="h-4 w-4" />
                 Nytt prosjekt

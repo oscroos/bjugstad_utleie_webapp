@@ -12,8 +12,14 @@ import {
   IconTrash,
   IconX,
 } from "@tabler/icons-react";
+import { GRID_TONES, GridCount } from "@/components/DataGridParts";
 import { useDialogs } from "@/components/dialogs/ConfirmDialog";
-import { standardButtonClass } from "@/lib/buttonStyles";
+import {
+  destructiveOutlineButtonSmallClass,
+  secondaryButtonClass,
+  secondaryButtonSmallClass,
+  standardButtonClass,
+} from "@/lib/buttonStyles";
 import { formatArea } from "@/lib/formatters";
 import { countPointsInRing, type LngLat } from "@/lib/geo";
 import {
@@ -27,9 +33,13 @@ import type { ZoneDrawMode, ZoneMapController, ZoneRing } from "./ProjectZonesMa
 const ProjectZonesMap = dynamic(() => import("./ProjectZonesMap"), {
   ssr: false,
   loading: () => (
-    <div className="flex h-[480px] w-full items-center justify-center rounded-xl border border-slate-200 bg-slate-100 text-sm text-slate-500">
-      Laster kart...
-    </div>
+    // A grey block of the map's size, as in the other loading placeholders.
+    <div
+      role="status"
+      aria-busy="true"
+      aria-label="Laster kart"
+      className="h-[480px] w-full rounded-lg border border-slate-200 bg-slate-100"
+    />
   ),
 });
 
@@ -52,13 +62,13 @@ type ProjectZonesEditorProps = {
 const NEW_ID_PREFIX = "new-";
 
 // The facts about a zone (machines inside, points, area) at the right of its row.
-const pillClass = "whitespace-nowrap rounded-full px-2.5 py-0.5 text-xs font-semibold tabular-nums ring-1";
+// Same size and colours as the status pills in the tables, without the dot: these are figures, not statuses.
+const pillClass = "whitespace-nowrap rounded-full px-2 py-0.5 text-[11px] font-semibold tabular-nums ring-1 ring-inset";
 // One shared empty list, so the map does not redraw its markers on every render while machines load.
 const EMPTY_MACHINES: ProjectMachinePosition[] = [];
 
 // The small outline button used for "Vis i kart" on a zone and "Sentrer kart" above the list.
-const smallButtonClass =
-  "inline-flex cursor-pointer items-center gap-1 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-700 shadow-sm hover:bg-slate-50";
+const smallButtonClass = secondaryButtonSmallClass;
 
 export default function ProjectZonesEditor({
   projectId,
@@ -281,12 +291,10 @@ export default function ProjectZonesEditor({
       />
 
       <div className="flex items-center justify-between gap-4">
-        <h3 className="text-base font-semibold text-slate-900">
-          Anleggssoner
-          <span className="ml-2 rounded-full bg-slate-100 px-2 py-0.5 text-xs font-semibold text-slate-600">
-            {zones.length}
-          </span>
-        </h3>
+        <div className="flex items-center gap-2">
+          <h3 className="text-sm font-semibold text-slate-900">Anleggssoner</h3>
+          <GridCount value={zones.length} muted={zones.length === 0} />
+        </div>
         {zones.length > 1 ? (
           <button type="button" onClick={() => controllerRef.current?.fitAll()} className={smallButtonClass}>
             <IconFocus2 className="h-4 w-4" />
@@ -296,7 +304,7 @@ export default function ProjectZonesEditor({
       </div>
 
       {zones.length === 0 ? (
-        <div className="rounded-xl border border-dashed border-slate-300 bg-slate-50 p-8 text-center text-sm text-slate-500">
+        <div className="rounded-lg border border-dashed border-slate-300 bg-slate-50 px-5 py-8 text-center text-[13px] text-slate-500">
           {editable
             ? "Ingen anleggssoner ennå. Bruk «Tegn sone» eller «Tegn rektangel» og tegn i kartet."
             : canEdit
@@ -304,7 +312,7 @@ export default function ProjectZonesEditor({
               : "Ingen anleggssoner er registrert for prosjektet."}
         </div>
       ) : (
-        <div className="space-y-3">
+        <div className="space-y-2">
           {zones.map((zone, index) => (
             <ZoneCard
               key={zone.id}
@@ -331,18 +339,18 @@ export default function ProjectZonesEditor({
       )}
 
       {editable ? (
-        <div className="flex flex-wrap items-center justify-end gap-3 border-t border-slate-100 pt-4">
-          {saveError ? <span className="text-sm text-red-700">{saveError}</span> : null}
+        <div className="flex flex-wrap items-center justify-end gap-3 border-t border-slate-200 pt-4">
+          {saveError ? <span role="alert" className="text-[13px] text-red-700">{saveError}</span> : null}
           {invalidZone ? (
-            <span className="text-sm text-amber-700">Alle soner må ha navn og minst tre punkter.</span>
+            <span className="text-[13px] text-amber-700">Alle soner må ha navn og minst tre punkter.</span>
           ) : isDirty ? (
-            <span className="text-sm text-slate-500">Du har ulagrede endringer.</span>
+            <span className="text-[13px] text-slate-500">Du har ulagrede endringer.</span>
           ) : null}
           <button
             type="button"
             onClick={() => void cancelEditing()}
             disabled={saving}
-            className="inline-flex cursor-pointer items-center justify-center rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-semibold text-slate-700 shadow-sm transition hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50"
+            className={secondaryButtonClass}
           >
             Avbryt
           </button>
@@ -356,7 +364,7 @@ export default function ProjectZonesEditor({
           </button>
         </div>
       ) : savedNotice ? (
-        <p role="status" className="text-sm text-emerald-700">
+        <p role="status" className="text-[13px] text-emerald-700">
           Sonene er lagret.
         </p>
       ) : null}
@@ -383,9 +391,9 @@ function ToolButton({
       onClick={onClick}
       disabled={disabled}
       aria-pressed={active}
-      className={`inline-flex cursor-pointer items-center gap-2 rounded-lg border px-3 py-2 text-sm font-semibold shadow-sm transition disabled:cursor-not-allowed disabled:opacity-50 ${
+      className={`inline-flex cursor-pointer items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-semibold shadow-sm transition disabled:cursor-not-allowed disabled:opacity-50 ${
         active
-          ? "border-blue-600 bg-blue-600 text-white hover:bg-blue-700"
+          ? "border-slate-900 bg-slate-900 text-white hover:bg-slate-700"
           : "border-slate-300 bg-white text-slate-700 hover:bg-slate-50"
       }`}
     >
@@ -430,23 +438,23 @@ function ZoneCard({
 
   return (
     <div
-      className={`rounded-xl border bg-white transition ${
+      className={`overflow-hidden rounded-lg border bg-white transition ${
         selected ? "border-blue-400 ring-2 ring-blue-100" : "border-slate-200"
       }`}
     >
-      <div className={`flex flex-wrap items-center gap-3 px-4 py-3 ${editable ? "border-b border-slate-100" : ""}`}>
+      <div className={`flex min-h-11 flex-wrap items-center gap-3 px-4 py-1.5 ${editable ? "border-b border-slate-200" : ""}`}>
         {editable ? (
           <button
             type="button"
             onClick={onSelect}
             aria-label="Velg sone"
-            className="h-5 w-5 shrink-0 cursor-pointer rounded-full ring-2 ring-white shadow"
+            className="h-4 w-4 shrink-0 cursor-pointer rounded-full ring-2 ring-white shadow"
             style={{ backgroundColor: zone.color }}
           />
         ) : (
           <span
             aria-hidden="true"
-            className="h-5 w-5 shrink-0 rounded-full ring-2 ring-white shadow"
+            className="h-4 w-4 shrink-0 rounded-full ring-2 ring-white shadow"
             style={{ backgroundColor: zone.color }}
           />
         )}
@@ -457,15 +465,15 @@ function ZoneCard({
             onFocus={onSelect}
             placeholder={`Sone ${index + 1}`}
             maxLength={80}
-            className="h-9 min-w-0 flex-1 rounded-lg border border-slate-300 px-3 text-sm font-semibold text-slate-900 focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-500/30"
+            className="h-8 min-w-0 flex-1 rounded-lg border border-slate-300 px-2.5 text-[13px] font-semibold text-slate-900 focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-500/20"
           />
         ) : (
-          <span className="text-sm font-semibold text-slate-900">{zone.name}</span>
+          <span className="text-[13px] font-semibold text-slate-900">{zone.name}</span>
         )}
         {/* Left, next to the name: how big the zone is, then how many points it has. */}
         <div className="flex flex-wrap items-center gap-1.5">
-          <span className={`${pillClass} bg-slate-100 text-slate-600 ring-slate-200`}>{formatArea(area)}</span>
-          <span className={`${pillClass} bg-slate-100 text-slate-600 ring-slate-200`}>
+          <span className={`${pillClass} ${GRID_TONES.slate.pill}`}>{formatArea(area)}</span>
+          <span className={`${pillClass} ${GRID_TONES.slate.pill}`}>
             {zone.coordinates.length} punkter
           </span>
         </div>
@@ -475,7 +483,7 @@ function ZoneCard({
           // Blue when there are machines in the zone, so occupied zones stand out in the list.
           <span
             title="Maskiner med siste kjente posisjon inne i sonen"
-            className={`${pillClass} ${machineCount > 0 ? "bg-blue-50 text-blue-700 ring-blue-100" : "bg-slate-100 text-slate-600 ring-slate-200"}`}
+            className={`${pillClass} ${machineCount > 0 ? GRID_TONES.blue.pill : GRID_TONES.slate.pill}`}
           >
             {machineCount} {machineCount === 1 ? "maskin" : "maskiner"}
           </span>
@@ -493,7 +501,7 @@ function ZoneCard({
             type="button"
             onClick={onRemove}
             aria-label="Slett sone"
-            className="inline-flex cursor-pointer items-center gap-1 rounded-lg border border-red-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-red-700 shadow-sm hover:bg-red-50"
+            className={destructiveOutlineButtonSmallClass}
           >
             <IconTrash className="h-4 w-4" />
             Slett
@@ -522,8 +530,8 @@ function ZoneCard({
 
       {editable ? (
       <div className="overflow-x-auto">
-        <table className="min-w-full text-sm">
-          <thead className="bg-slate-50 text-left text-[11px] font-semibold uppercase tracking-wide text-slate-500">
+        <table className="min-w-full text-[13px] text-slate-700">
+          <thead className="bg-slate-50 text-left text-[11px] font-semibold uppercase tracking-wider text-slate-500">
             <tr>
               <th className="px-4 py-2 w-12">#</th>
               <th className="px-3 py-2">Breddegrad (lat)</th>
@@ -630,7 +638,7 @@ function CoordinateInput({
         setEditing(false);
         setDraft(formatted);
       }}
-      className="h-8 w-40 rounded-md border border-slate-300 px-2 text-sm tabular-nums text-slate-900 focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-500/30 disabled:border-transparent disabled:bg-transparent disabled:px-0"
+      className="h-8 w-40 rounded-md border border-slate-300 px-2 text-[13px] tabular-nums text-slate-900 focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-500/20 disabled:border-transparent disabled:bg-transparent disabled:px-0"
     />
   );
 }

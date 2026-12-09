@@ -1,9 +1,12 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { IconLoader2, IconX } from "@tabler/icons-react";
+import { IconPencil, IconX } from "@tabler/icons-react";
 import { useDialogs } from "@/components/dialogs/ConfirmDialog";
+import { DialogIcon } from "@/components/dialogs/DialogFrame";
+import { SkeletonBar, SkeletonRows } from "@/components/SkeletonParts";
 import ProjectSetupForm, {
+  PROJECT_SETUP_SECTION_TITLES,
   type ProjectSetupCustomer,
   type ProjectSetupFieldDefinition,
   type ProjectSetupInitialProject,
@@ -118,12 +121,17 @@ export default function ProjectEditOverlay({
         aria-label={title}
         tabIndex={-1}
         // Never taller than the window: the form scrolls inside, between the title and the buttons.
-        className="flex max-h-full w-full max-w-5xl flex-col rounded-2xl bg-slate-50 shadow-2xl outline-none ring-1 ring-slate-900/10"
+        className="flex max-h-full w-full max-w-5xl flex-col overflow-hidden rounded-xl bg-white shadow-2xl outline-none ring-1 ring-slate-900/10"
       >
-        <div className="flex shrink-0 items-start justify-between gap-4 rounded-t-2xl border-b border-slate-200 bg-white px-6 py-4">
-          <div className="min-w-0">
-            <h2 className="text-2xl font-semibold text-slate-900">{title}</h2>
-            <p className="mt-0.5 truncate text-sm text-slate-500">{subtitle}</p>
+        {/* Same header as the detail popups (components/dialogs/DialogFrame.tsx). */}
+        <div className="flex shrink-0 items-center justify-between gap-4 border-b border-slate-200 px-5 py-4">
+          <div className="flex min-w-0 items-center gap-3.5">
+            <DialogIcon icon={IconPencil} />
+            <div className="min-w-0">
+              <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">Prosjekt</p>
+              <h2 className="truncate text-xl font-semibold leading-7 text-slate-900">{title}</h2>
+              <p className="mt-0.5 truncate text-xs text-slate-500">{subtitle}</p>
+            </div>
           </div>
           <button
             type="button"
@@ -137,14 +145,13 @@ export default function ProjectEditOverlay({
 
         <div className="flex min-h-0 flex-1 flex-col">
           {error ? (
-            <div role="alert" className="m-6 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800">
-              {error}
+            <div className="min-h-0 flex-1 bg-slate-100 p-4">
+              <p role="alert" className="rounded-lg border border-red-200 bg-red-50 px-5 py-4 text-sm text-red-800">
+                {error}
+              </p>
             </div>
           ) : !setup ? (
-            <div className="flex items-center justify-center gap-3 px-6 py-16 text-sm text-slate-600">
-              <IconLoader2 className="h-5 w-5 animate-spin text-blue-600" />
-              Laster prosjektet...
-            </div>
+            <FormSkeleton sections={sections} />
           ) : (
             <ProjectSetupForm
               mode="edit"
@@ -160,6 +167,49 @@ export default function ProjectEditOverlay({
             />
           )}
         </div>
+      </div>
+    </div>
+  );
+}
+
+/**
+ * While the project is being fetched: the parts of the form that are about to
+ * appear, with their real headings and grey bars for the fields, and the footer.
+ */
+function FormSkeleton({ sections }: { sections: ProjectSetupSection[] }) {
+  return (
+    <div role="status" aria-busy="true" aria-label="Laster prosjektet" className="flex min-h-0 flex-1 flex-col">
+      <div className="min-h-0 flex-1 space-y-3 overflow-y-auto bg-slate-100 p-4">
+        {sections.map((section) => (
+          <section
+            key={section}
+            className="overflow-hidden rounded-lg border border-slate-200 bg-white shadow-[0_1px_2px_rgba(15,23,42,0.05)]"
+          >
+            <div className="flex min-h-11 items-center border-b border-slate-200 px-5 py-2">
+              <h2 className="text-sm font-semibold text-slate-900">{PROJECT_SETUP_SECTION_TITLES[section]}</h2>
+            </div>
+            {section === "kpis" || section === "masses" ? (
+              // These two are tables.
+              <>
+                <div className="h-9 border-b border-slate-200 bg-slate-50" />
+                <SkeletonRows rows={3} className="h-12 px-5" />
+              </>
+            ) : (
+              <div className="grid gap-x-4 gap-y-3 px-5 py-4 md:grid-cols-2">
+                {Array.from({ length: section === "fields" ? 2 : 8 }, (_, index) => (
+                  <div key={index} className="space-y-1.5">
+                    <SkeletonBar className="h-2.5 w-24" />
+                    <SkeletonBar className="h-9 w-full rounded-lg" />
+                  </div>
+                ))}
+              </div>
+            )}
+          </section>
+        ))}
+      </div>
+      <div className="flex shrink-0 justify-end gap-3 border-t border-slate-200 bg-white px-5 py-3">
+        <SkeletonBar className="h-9 w-24 rounded-lg" />
+        <SkeletonBar className="h-9 w-24 rounded-lg" />
       </div>
     </div>
   );

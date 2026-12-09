@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import { ProjectWorkspaceSkeleton } from "@/app/(main)/prosjekter/ProjectSkeletons";
+import { SkeletonBar as Bar, SkeletonRows as RowBars } from "@/components/SkeletonParts";
 import { PAGE_HEADERS, type PageHeaderRoute } from "@/lib/page-headers";
 
 // Loading placeholders. Each one mirrors the layout of the page it stands in for:
@@ -406,40 +407,4 @@ function Frame({ label, children }: { label: string; children: ReactNode }) {
       {children}
     </div>
   );
-}
-
-/**
- * Table rows: one wide bar per row is enough to say "a row goes here". The bars
- * vary a little in length, so the list reads as rows and not as one block.
- */
-function RowBars({
-  rows,
-  className,
-  bordered = "bottom",
-}: {
-  rows: number;
-  /** Row height and side padding. */
-  className: string;
-  /** Where the hairline between rows sits. */
-  bordered?: "top" | "bottom";
-}) {
-  const widths = ["w-11/12", "w-4/5", "w-full", "w-3/4", "w-5/6"];
-  return (
-    <>
-      {Array.from({ length: rows }, (_, index) => (
-        <div
-          key={index}
-          className={`flex items-center border-slate-100 ${
-            bordered === "top" ? "border-t" : "border-b last:border-b-0"
-          } ${className}`}
-        >
-          <Bar className={`h-3.5 ${widths[index % widths.length]}`} />
-        </div>
-      ))}
-    </>
-  );
-}
-
-function Bar({ className }: { className: string }) {
-  return <div className={`rounded bg-slate-100 ${className}`} />;
 }

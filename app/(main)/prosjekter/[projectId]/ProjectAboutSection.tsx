@@ -12,8 +12,9 @@ import {
   type ReactNode,
 } from "react";
 import { IconCheck, IconLoader2, IconPencil } from "@tabler/icons-react";
+import { GridCardHeader, GridPill } from "@/components/DataGridParts";
 import { useDialogs } from "@/components/dialogs/ConfirmDialog";
-import { standardButtonClass } from "@/lib/buttonStyles";
+import { secondaryButtonClass, secondaryIconButtonClass, standardButtonClass } from "@/lib/buttonStyles";
 import { formatDate } from "@/lib/formatters";
 import {
   CLIENT_TYPE_LABELS,
@@ -58,16 +59,16 @@ type AboutDraft = {
 // If the reloaded project has not arrived this long after a save, stop waiting.
 const REFRESH_TIMEOUT_MS = 8_000;
 
-const cardClass = "rounded-2xl border border-slate-200 bg-white shadow-sm";
+// The same frame as the tables and the other cards on the page.
+const cardClass =
+  "overflow-hidden rounded-xl border border-slate-200 bg-white shadow-[0_1px_2px_rgba(15,23,42,0.05)]";
+// The line under the heading. It also gives the heading the same height as the
+// one on "Kontraktsmål" beside it, so the two lines under them meet.
+const ABOUT_DESCRIPTION = "Prosjekt, kontrakt og byggherre.";
 // Without a width, for fields that share a row (postal code and city).
 const inputBaseClass =
-  "h-9 rounded-lg border border-slate-300 bg-white px-3 text-sm shadow-sm focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-500/30 disabled:bg-slate-50 disabled:text-slate-500";
+  "h-8 rounded-lg border border-slate-300 bg-white px-2.5 text-[13px] text-slate-900 focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-500/20 disabled:bg-slate-50 disabled:text-slate-500";
 const inputClass = `${inputBaseClass} w-full`;
-const secondaryButtonClass =
-  "inline-flex cursor-pointer items-center justify-center gap-2 rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-semibold text-slate-700 shadow-sm transition hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50";
-const iconButtonClass =
-  "inline-flex h-9 w-9 shrink-0 cursor-pointer items-center justify-center rounded-lg border border-slate-300 bg-white text-slate-700 shadow-sm transition hover:bg-slate-50";
-
 export default function ProjectAboutSection({
   project,
   canEdit,
@@ -269,23 +270,22 @@ export default function ProjectAboutSection({
   if (!editing) {
     return (
       <section className={cardClass}>
-        <div className="flex items-center justify-between border-b border-slate-100 px-6 py-4">
-          <h2 className="text-lg font-semibold text-slate-900">Om prosjektet</h2>
+        <GridCardHeader title="Om prosjektet" description={ABOUT_DESCRIPTION}>
           {canEdit ? (
             <button
               type="button"
               onClick={startEditing}
               aria-label="Rediger om prosjektet"
               title="Rediger om prosjektet"
-              className={iconButtonClass}
+              className={secondaryIconButtonClass}
             >
               <IconPencil className="h-4 w-4" />
             </button>
           ) : null}
-        </div>
+        </GridCardHeader>
 
         {project.description ? (
-          <p className="whitespace-pre-wrap border-b border-slate-100 px-6 py-4 text-sm leading-relaxed text-slate-700">
+          <p className="whitespace-pre-wrap border-b border-slate-200 px-5 py-3 text-[13px] leading-5 text-slate-700">
             {project.description}
           </p>
         ) : null}
@@ -293,35 +293,35 @@ export default function ProjectAboutSection({
         <dl className="divide-y divide-slate-100">
           <InfoRow label="Prosjektnavn">{project.name}</InfoRow>
           <InfoRow label="Kunde">{project.customerName ?? `Kunde ${project.customerId}`}</InfoRow>
-          <InfoRow label="Sted">{formatAddressInline(project)}</InfoRow>
+          <InfoRow label="Sted">{formatAddressInline(project) ?? <Unset />}</InfoRow>
           <InfoRow label="Kontrakt">
-            {project.contractType ? CONTRACT_TYPE_LABELS[project.contractType as ContractTypeValue] : "Ikke satt"}
+            {project.contractType ? CONTRACT_TYPE_LABELS[project.contractType as ContractTypeValue] : <Unset />}
           </InfoRow>
-          <InfoRow label="Kontraktssum">{formatCurrency(project.contractSizeNok)}</InfoRow>
-          <InfoRow label="Oppstart">{formatDate(project.startDate, { showTime: false }) ?? "Ikke satt"}</InfoRow>
-          <InfoRow label="Sluttfrist">{formatDate(project.endDate, { showTime: false }) ?? "Ikke satt"}</InfoRow>
-          <InfoRow label="Byggherre">{project.clientName ?? "Ikke registrert"}</InfoRow>
+          <InfoRow label="Kontraktssum">{formatCurrency(project.contractSizeNok) ?? <Unset />}</InfoRow>
+          <InfoRow label="Oppstart">{formatDate(project.startDate, { showTime: false }) ?? <Unset />}</InfoRow>
+          <InfoRow label="Sluttfrist">{formatDate(project.endDate, { showTime: false }) ?? <Unset />}</InfoRow>
+          <InfoRow label="Byggherre">{project.clientName ?? <Unset />}</InfoRow>
           <InfoRow label="Byggherretype">
-            {project.clientType ? CLIENT_TYPE_LABELS[project.clientType as ClientTypeValue] : "Ikke satt"}
+            {project.clientType ? CLIENT_TYPE_LABELS[project.clientType as ClientTypeValue] : <Unset />}
           </InfoRow>
-          <InfoRow label="Byggherre adresse">{project.clientAddress ?? "-"}</InfoRow>
+          <InfoRow label="Byggherre adresse">{project.clientAddress ?? <Unset />}</InfoRow>
           <InfoRow label="Byggherre e-post">
             {project.clientEmail ? (
               <a href={`mailto:${project.clientEmail}`} className="text-blue-700 hover:underline">
                 {project.clientEmail}
               </a>
             ) : (
-              "-"
+              <Unset />
             )}
           </InfoRow>
-          <InfoRow label="Byggherre kontaktperson">{project.clientContactName ?? "-"}</InfoRow>
+          <InfoRow label="Byggherre kontaktperson">{project.clientContactName ?? <Unset />}</InfoRow>
           <InfoRow label="Kontaktperson telefon">
             {project.clientContactPhone ? (
               <a href={`tel:${project.clientContactPhone}`} className="hover:underline">
                 {project.clientContactPhone}
               </a>
             ) : (
-              "-"
+              <Unset />
             )}
           </InfoRow>
           <InfoRow label="Kontaktperson e-post">
@@ -330,12 +330,12 @@ export default function ProjectAboutSection({
                 {project.clientContactEmail}
               </a>
             ) : (
-              "-"
+              <Unset />
             )}
           </InfoRow>
         </dl>
 
-        <p className="border-t border-slate-100 px-6 py-3 text-right text-xs text-slate-400">
+        <p className="border-t border-slate-200 bg-slate-50/70 px-5 py-2 text-right text-xs text-slate-500">
           Sist oppdatert {formatDate(project.updatedAt) ?? "-"}
         </p>
       </section>
@@ -366,13 +366,12 @@ export default function ProjectAboutSection({
             void save();
           }}
         >
-          <div className="flex items-center justify-between border-b border-slate-100 px-6 py-4">
-            <h2 className="text-lg font-semibold text-slate-900">Om prosjektet</h2>
-            <span className="rounded-full bg-blue-50 px-3 py-1 text-xs font-semibold text-blue-700">Redigerer</span>
-          </div>
+          <GridCardHeader title="Om prosjektet" description={ABOUT_DESCRIPTION}>
+            <GridPill tone="blue">Redigerer</GridPill>
+          </GridCardHeader>
 
-          <div className="border-b border-slate-100 px-6 py-4">
-            <label htmlFor={id("description")} className="text-sm text-slate-500">
+          <div className="border-b border-slate-200 px-5 py-3">
+            <label htmlFor={id("description")} className="text-[13px] text-slate-500">
               Beskrivelse
             </label>
             <textarea
@@ -381,7 +380,7 @@ export default function ProjectAboutSection({
               onChange={(event) => set("description", event.target.value)}
               disabled={saving}
               rows={3}
-              className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm shadow-sm focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-500/30 disabled:bg-slate-50"
+              className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-[13px] leading-5 text-slate-900 focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-500/20 disabled:bg-slate-50"
             />
           </div>
 
@@ -396,9 +395,9 @@ export default function ProjectAboutSection({
                 className={inputClass}
               />
             </EditRow>
-            <div className="flex items-baseline justify-between gap-4 px-6 py-2.5">
-              <span className="shrink-0 text-sm text-slate-500">Kunde</span>
-              <span className="min-w-0 truncate text-right text-sm font-semibold text-slate-900">
+            <div className="flex min-h-11 items-center justify-between gap-4 px-5 py-1.5 text-[13px]">
+              <span className="shrink-0 text-slate-500">Kunde</span>
+              <span className="min-w-0 truncate text-right font-medium text-slate-900">
                 {project.customerName ?? `Kunde ${project.customerId}`}
               </span>
             </div>
@@ -555,7 +554,7 @@ export default function ProjectAboutSection({
             </EditRow>
           </div>
 
-          <div className="space-y-3 rounded-b-2xl border-t border-slate-100 bg-slate-50 px-6 py-4">
+          <div className="space-y-3 border-t border-slate-200 bg-slate-50/70 px-5 py-3">
             {error ?? validationError ? (
               <p role="alert" className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-800">
                 {error ?? validationError}
@@ -568,12 +567,12 @@ export default function ProjectAboutSection({
               <button type="submit" disabled={saving || Boolean(validationError)} className={standardButtonClass}>
                 {saving ? (
                   <>
-                    <IconLoader2 className="h-5 w-5 animate-spin" />
+                    <IconLoader2 className="h-4 w-4 animate-spin" />
                     Lagrer...
                   </>
                 ) : (
                   <>
-                    <IconCheck className="h-5 w-5" />
+                    <IconCheck className="h-4 w-4" />
                     Lagre
                   </>
                 )}
@@ -588,17 +587,22 @@ export default function ProjectAboutSection({
 
 function InfoRow({ label, children }: { label: string; children: ReactNode }) {
   return (
-    <div className="flex items-baseline justify-between gap-4 px-6 py-2.5">
-      <dt className="shrink-0 text-sm text-slate-500">{label}</dt>
-      <dd className="min-w-0 truncate text-right text-sm font-semibold text-slate-900">{children}</dd>
+    <div className="flex items-baseline justify-between gap-4 px-5 py-2 text-[13px] leading-5">
+      <dt className="shrink-0 text-slate-500">{label}</dt>
+      <dd className="min-w-0 truncate text-right font-medium text-slate-900">{children}</dd>
     </div>
   );
 }
 
+/** What a row shows when the value is missing: lighter than a real value, so the filled-in rows stand out. */
+function Unset() {
+  return <span className="font-normal text-slate-400">Ikke satt</span>;
+}
+
 function EditRow({ label, htmlFor, children }: { label: string; htmlFor: string; children: ReactNode }) {
   return (
-    <div className="flex items-center justify-between gap-4 px-6 py-2">
-      <label htmlFor={htmlFor} className="w-2/5 shrink-0 text-sm text-slate-500">
+    <div className="flex min-h-11 items-center justify-between gap-4 px-5 py-1.5">
+      <label htmlFor={htmlFor} className="w-2/5 shrink-0 text-[13px] text-slate-500">
         {label}
       </label>
       <div className="min-w-0 flex-1">{children}</div>
@@ -639,11 +643,11 @@ function clickableBelow(x: number, y: number, backdrop: HTMLElement | null): HTM
 
 function formatAddressInline(project: ProjectWorkspace) {
   const cityLine = [project.postalCode, project.city].filter(Boolean).join(" ");
-  return [project.addressLine, cityLine].filter(Boolean).join(", ") || "-";
+  return [project.addressLine, cityLine].filter(Boolean).join(", ") || null;
 }
 
 function formatCurrency(value: number | null) {
-  if (value === null) return "-";
+  if (value === null) return null;
   return new Intl.NumberFormat("nb-NO", {
     style: "currency",
     currency: "NOK",

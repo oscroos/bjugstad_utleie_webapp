@@ -103,7 +103,7 @@ export default async function ProsjektOppsettPage({ params }: PageProps) {
   } catch (error) {
     return (
       <main className="p-8">
-        <section className="rounded-2xl border border-slate-200 bg-white shadow-sm">
+        <section className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-[0_1px_2px_rgba(15,23,42,0.05)]">
           <ErrorPanel
             withSidebar
             title="Kunne ikke laste prosjektoppsett"

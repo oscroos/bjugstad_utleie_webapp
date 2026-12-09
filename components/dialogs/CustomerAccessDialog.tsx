@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { IconLoader2, IconTrash } from "@tabler/icons-react";
+import { IconBuilding, IconLoader2, IconTrash } from "@tabler/icons-react";
 import { AGREEMENT_STATUS, AgreementDuration, AgreementMachines, AgreementStatusPill } from "@/components/AgreementParts";
 import DataGrid, { type GridColumn } from "@/components/DataGrid";
 import {
@@ -12,13 +12,19 @@ import {
   GridMuted,
   GridPill,
   gridLinkClass,
+  gridText,
   type GridTone,
 } from "@/components/DataGridParts";
 import {
+  DialogFactsSkeleton,
+  DialogFooterNote,
   DialogFrame,
+  DialogIcon,
   DialogMessage,
+  DialogNotice,
+  DialogRowsSkeleton,
   DialogSection,
-  DialogTable,
+  DialogSkeleton,
   type DialogBreadcrumb,
 } from "@/components/dialogs/DialogFrame";
 import { getAgreementDurationDays, getAgreementTiming } from "@/lib/agreement-status";
@@ -371,7 +377,7 @@ export default function CustomerAccessDialog({
       header: "E-post",
       sortValue: (person) => person.email ?? null,
       className: "max-w-[20rem]",
-      cell: (person) => text(person.email, "block truncate"),
+      cell: (person) => gridText(person.email, "block truncate"),
     },
   ];
 
@@ -469,7 +475,7 @@ export default function CustomerAccessDialog({
       header: "E-post",
       sortValue: (access) => access.email ?? null,
       className: "max-w-[18rem]",
-      cell: (access) => text(access.email, "block truncate"),
+      cell: (access) => gridText(access.email, "block truncate"),
     },
     {
       id: "role",
@@ -512,54 +518,79 @@ export default function CustomerAccessDialog({
       : []),
   ];
 
+  // Agreements that run today, for the pill in the header.
+  const runningAgreements =
+    agreementsState.status === "ready"
+      ? agreementsState.agreements.filter((agreement) => {
+          const status = timingOf(agreement).status;
+          return status === "ACTIVE" || status === "ENDING";
+        }).length
+      : 0;
+
   return (
     <DialogFrame
       kind="Kunde"
       title={customerName || "Kunde"}
       subtitle={customerId ? `ID ${customerId}` : null}
+      lead={<DialogIcon icon={IconBuilding} />}
+      status={
+        ready && runningAgreements > 0 ? (
+          <GridPill tone="emerald">
+            {runningAgreements} {runningAgreements === 1 ? "løpende avtale" : "løpende avtaler"}
+          </GridPill>
+        ) : null
+      }
       breadcrumbs={breadcrumbs}
       onBack={onBack}
       onClose={onClose}
-      footer={
+      closeLabel={ready && canSave && isDirty ? "Avbryt" : "Lukk"}
+      footerNote={
+        !ready || !canSave ? null : saveError ? (
+          <DialogFooterNote tone="error">{saveError}</DialogFooterNote>
+        ) : isDirty ? (
+          <DialogFooterNote>Du har ulagrede endringer.</DialogFooterNote>
+        ) : null
+      }
+      actions={
         ready && canSave ? (
-          <div className="ml-auto flex flex-wrap items-center gap-3">
-            {saveError ? (
-              <span role="alert" className="text-sm text-red-700">
-                {saveError}
-              </span>
-            ) : isDirty ? (
-              <span className="text-sm text-slate-500">Du har ulagrede endringer.</span>
-            ) : null}
-            <button type="button" onClick={handleSave} disabled={!isDirty || saving} className={standardButtonClass}>
-              {saving ? (
-                <>
-                  <IconLoader2 className="h-4 w-4 animate-spin" />
-                  Lagrer...
-                </>
-              ) : (
-                "Lagre"
-              )}
-            </button>
-          </div>
-        ) : undefined
+          <button type="button" onClick={handleSave} disabled={!isDirty || saving} className={standardButtonClass}>
+            {saving ? (
+              <>
+                <IconLoader2 className="h-4 w-4 animate-spin" />
+                Lagrer...
+              </>
+            ) : (
+              "Lagre"
+            )}
+          </button>
+        ) : null
       }
     >
       {loading ? (
-        <div className="pt-3">
-          <DialogMessage tone="loading">Laster kundeinformasjon og tilganger...</DialogMessage>
-        </div>
+        <DialogSkeleton label="Laster kundeinformasjon og tilganger">
+          <DialogSection title="Generelt">
+            <DialogFactsSkeleton count={6} />
+          </DialogSection>
+          <DialogSection title="Kontaktpersoner">
+            <DialogRowsSkeleton rows={3} />
+          </DialogSection>
+          <DialogSection title="Tilknyttede leieavtaler">
+            <DialogRowsSkeleton rows={3} />
+          </DialogSection>
+          <DialogSection title="Brukertilganger">
+            <DialogRowsSkeleton rows={3} />
+          </DialogSection>
+        </DialogSkeleton>
       ) : error ? (
-        <div className="pt-3">
-          <DialogMessage tone="error">{error}</DialogMessage>
-        </div>
+        <DialogNotice tone="error">{error}</DialogNotice>
       ) : (
         <>
           <DialogSection title="Generelt">
             {customer ? (
               <GridFacts>
-                <GridFact label="Kundenummer">{text(customer.customerNumber, "font-mono")}</GridFact>
-                <GridFact label="Org.nr.">{text(customer.organizationNumber, "font-mono")}</GridFact>
-                <GridFact label="Kontakt">{text(customer.contact)}</GridFact>
+                <GridFact label="Kundenummer">{gridText(customer.customerNumber, "font-mono")}</GridFact>
+                <GridFact label="Org.nr.">{gridText(customer.organizationNumber, "font-mono")}</GridFact>
+                <GridFact label="Kontakt">{gridText(customer.contact)}</GridFact>
                 <GridFact label="Telefon">
                   {customer.telephoneNumber?.trim() ? (
                     <span className="tabular-nums">
@@ -569,8 +600,8 @@ export default function CustomerAccessDialog({
                     <GridMuted>-</GridMuted>
                   )}
                 </GridFact>
-                <GridFact label="E-post">{text(customer.email)}</GridFact>
-                <GridFact label="Adresse">{text(addressOf(customer))}</GridFact>
+                <GridFact label="E-post">{gridText(customer.email)}</GridFact>
+                <GridFact label="Adresse">{gridText(addressOf(customer))}</GridFact>
               </GridFacts>
             ) : (
               <DialogMessage>Fant ikke kundeinformasjon.</DialogMessage>
@@ -581,16 +612,14 @@ export default function CustomerAccessDialog({
             {contactPersons.length === 0 ? (
               <DialogMessage>Ingen kontaktpersoner registrert.</DialogMessage>
             ) : (
-              <DialogTable>
-                <DataGrid
-                  embedded
-                  rows={contactPersons}
-                  columns={contactColumns}
-                  getRowId={(person) => String(person.contactPersonId)}
-                  pageSizeOptions={[5, 10, 25]}
-                  rowNoun="kontakter"
-                />
-              </DialogTable>
+              <DataGrid
+                embedded
+                rows={contactPersons}
+                columns={contactColumns}
+                getRowId={(person) => String(person.contactPersonId)}
+                pageSizeOptions={[5, 10, 25]}
+                rowNoun="kontakter"
+              />
             )}
           </DialogSection>
 
@@ -599,24 +628,22 @@ export default function CustomerAccessDialog({
             count={agreementsState.status === "ready" ? agreementsState.agreements.length : undefined}
           >
             {agreementsState.status === "loading" || agreementsState.status === "idle" ? (
-              <DialogMessage tone="loading">Laster leieavtaler...</DialogMessage>
+              <DialogRowsSkeleton rows={3} />
             ) : agreementsState.status === "error" ? (
               <DialogMessage tone="error">{agreementsState.error ?? "Kunne ikke hente leieavtaler"}</DialogMessage>
             ) : agreementsState.agreements.length === 0 ? (
               <DialogMessage>Ingen leieavtaler funnet for denne kunden.</DialogMessage>
             ) : (
-              <DialogTable>
-                {/* No default sort: the list arrives with running agreements first, newest on top. */}
-                <DataGrid
-                  embedded
-                  rows={agreementsState.agreements}
-                  columns={agreementColumns}
-                  getRowId={(agreement) => agreement.id}
-                  rowAccent={(agreement) => GRID_TONES[AGREEMENT_STATUS[timingOf(agreement).status].tone].accent}
-                  pageSizeOptions={[5, 10, 25]}
-                  rowNoun="avtaler"
-                />
-              </DialogTable>
+              // No default sort: the list arrives with running agreements first, newest on top.
+              <DataGrid
+                embedded
+                rows={agreementsState.agreements}
+                columns={agreementColumns}
+                getRowId={(agreement) => agreement.id}
+                rowAccent={(agreement) => GRID_TONES[AGREEMENT_STATUS[timingOf(agreement).status].tone].accent}
+                pageSizeOptions={[5, 10, 25]}
+                rowNoun="avtaler"
+              />
             )}
           </DialogSection>
 
@@ -624,16 +651,14 @@ export default function CustomerAccessDialog({
             {entries.length === 0 ? (
               <DialogMessage>Ingen registrerte tilganger for denne kunden.</DialogMessage>
             ) : (
-              <DialogTable>
-                <DataGrid
-                  embedded
-                  rows={entries}
-                  columns={accessColumns}
-                  getRowId={(access) => access.userId}
-                  pageSizeOptions={[10, 25, 50]}
-                  rowNoun="brukere"
-                />
-              </DialogTable>
+              <DataGrid
+                embedded
+                rows={entries}
+                columns={accessColumns}
+                getRowId={(access) => access.userId}
+                pageSizeOptions={[10, 25, 50]}
+                rowNoun="brukere"
+              />
             )}
           </DialogSection>
         </>
@@ -644,11 +669,6 @@ export default function CustomerAccessDialog({
 
 function timingOf(agreement: CustomerAgreementSummary) {
   return getAgreementTiming(agreement.startDate, agreement.endDate);
-}
-
-function text(value: string | number | null | undefined, className = "") {
-  const shown = value === null || value === undefined ? "" : String(value).trim();
-  return shown ? <span className={className}>{shown}</span> : <GridMuted>-</GridMuted>;
 }
 
 function addressOf(customer: Pick<CustomerDetails, "address" | "postalCode" | "city">) {

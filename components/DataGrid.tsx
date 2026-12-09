@@ -121,7 +121,7 @@ export default function DataGrid<T>({
           : "overflow-hidden rounded-xl border border-slate-200 bg-white shadow-[0_1px_2px_rgba(15,23,42,0.05)]"
       }
     >
-      {toolbar ? <div className="border-b border-slate-200 px-4 py-3">{toolbar}</div> : null}
+      {toolbar ? <div className={`border-b border-slate-200 py-3 ${embedded ? "px-5" : "px-4"}`}>{toolbar}</div> : null}
 
       <div className="overflow-x-auto">
         <table className="min-w-full border-collapse text-[13px] leading-5 text-slate-700">

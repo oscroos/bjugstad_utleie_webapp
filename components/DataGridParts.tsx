@@ -21,6 +21,7 @@ export const GRID_TONES = {
   sky: { accent: "#0ea5e9", pill: "bg-sky-50 text-sky-700 ring-sky-600/20", dot: "bg-sky-500", bar: "bg-sky-500" },
   violet: { accent: "#7c3aed", pill: "bg-violet-50 text-violet-700 ring-violet-600/20", dot: "bg-violet-500", bar: "bg-violet-500" },
   blue: { accent: "#1d4ed8", pill: "bg-blue-50 text-blue-700 ring-blue-600/20", dot: "bg-blue-500", bar: "bg-blue-500" },
+  red: { accent: "#ef4444", pill: "bg-red-50 text-red-700 ring-red-600/20", dot: "bg-red-500", bar: "bg-red-500" },
   slate: { accent: "#cbd5e1", pill: "bg-slate-100 text-slate-600 ring-slate-500/15", dot: "bg-slate-400", bar: "bg-slate-300" },
 } as const;
 
@@ -34,6 +35,10 @@ export function GridFigures({ children }: { children: ReactNode }) {
 /**
  * One key figure. With `onClick` it is a button, used as a shortcut to the
  * matching filter; `active` marks the one whose filter is on.
+ *
+ * `value` is normally a count. A text value ("45 % av perioden") is shown as it
+ * is, a little smaller so it fits. `children` go under the detail line, for
+ * example a progress bar.
  */
 export function GridFigure({
   label,
@@ -42,21 +47,28 @@ export function GridFigure({
   tone,
   active = false,
   onClick,
+  children,
 }: {
   label: string;
-  value: number;
+  value: number | string;
   detail: string;
   tone: GridTone;
   active?: boolean;
   onClick?: () => void;
+  children?: ReactNode;
 }) {
   const content = (
     <>
       <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">{label}</span>
-      <span className="mt-1 block text-[28px] font-semibold leading-8 tracking-tight tabular-nums text-slate-900">
-        {numberFormat.format(value)}
+      <span
+        className={`mt-1 block font-semibold leading-8 tracking-tight tabular-nums text-slate-900 ${
+          typeof value === "number" ? "text-[28px]" : "text-[22px]"
+        }`}
+      >
+        {typeof value === "number" ? numberFormat.format(value) : value}
       </span>
       <span className="mt-0.5 block text-xs text-slate-500">{detail}</span>
+      {children ? <span className="mt-2 block">{children}</span> : null}
     </>
   );
   const className = `block w-full rounded-xl border bg-white px-4 py-3 text-left ${active ? "border-slate-900" : "border-slate-200"}`;
@@ -260,6 +272,12 @@ export function GridMuted({ children }: { children: ReactNode }) {
   return <span className="text-slate-400">{children}</span>;
 }
 
+/** A value that may be missing: the text, or a muted dash when it is empty. */
+export function gridText(value: string | number | null | undefined, className = "") {
+  const shown = value === null || value === undefined ? "" : String(value).trim();
+  return shown ? <span className={className}>{shown}</span> : <GridMuted>-</GridMuted>;
+}
+
 // ---------------------------------------------------------------------------
 // Cards with facts (a profile, a company)
 // ---------------------------------------------------------------------------
@@ -272,6 +290,36 @@ export function GridCard({ children, className = "" }: { children: ReactNode; cl
     >
       {children}
     </section>
+  );
+}
+
+/**
+ * The heading row of a card: what it holds, how many, and a line about it, with
+ * the card's buttons at the right (pass them as children).
+ */
+export function GridCardHeader({
+  title,
+  count,
+  description,
+  children,
+}: {
+  title: string;
+  /** Number of rows in the card, shown next to the heading. */
+  count?: number;
+  description?: ReactNode;
+  children?: ReactNode;
+}) {
+  return (
+    <div className="flex min-h-12 flex-wrap items-center justify-between gap-x-4 gap-y-2 border-b border-slate-200 px-5 py-2">
+      <div className="min-w-0">
+        <div className="flex items-center gap-2">
+          <h2 className="text-sm font-semibold text-slate-900">{title}</h2>
+          {count !== undefined ? <GridCount value={count} muted={count === 0} /> : null}
+        </div>
+        {description ? <p className="mt-0.5 text-xs text-slate-500">{description}</p> : null}
+      </div>
+      {children ? <div className="flex shrink-0 flex-wrap items-center gap-2">{children}</div> : null}
+    </div>
   );
 }
 

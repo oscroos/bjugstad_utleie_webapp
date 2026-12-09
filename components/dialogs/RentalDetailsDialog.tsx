@@ -1,14 +1,27 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { IconFileText } from "@tabler/icons-react";
 import { AgreementDuration, AgreementStatusPill } from "@/components/AgreementParts";
 import DataGrid, { type GridColumn } from "@/components/DataGrid";
-import { GridAvatar, GridFact, GridFacts, GridMuted, GridPill, gridLinkClass } from "@/components/DataGridParts";
 import {
+  GridAvatar,
+  GridFact,
+  GridFacts,
+  GridMuted,
+  GridPill,
+  gridLinkClass,
+  gridText,
+} from "@/components/DataGridParts";
+import {
+  DialogFactsSkeleton,
   DialogFrame,
+  DialogIcon,
   DialogMessage,
+  DialogNotice,
+  DialogRowsSkeleton,
   DialogSection,
-  DialogTable,
+  DialogSkeleton,
   type DialogBreadcrumb,
 } from "@/components/dialogs/DialogFrame";
 import { getAgreementDurationDays, getAgreementTiming } from "@/lib/agreement-status";
@@ -89,22 +102,28 @@ export default function RentalDetailsDialog({
   return (
     <DialogFrame
       kind="Avtale"
-      title={startLabel ? `${companyName} - ${startLabel}` : companyName}
+      title={localRental ? (startLabel ? `${companyName} - ${startLabel}` : companyName) : loading ? null : "Avtale"}
       subtitle={localRental?.rentalId ? `ID ${localRental.rentalId}` : null}
-      status={timing ? <AgreementStatusPill status={timing.status} /> : null}
+      lead={<DialogIcon icon={IconFileText} />}
+      status={timing && !loading ? <AgreementStatusPill status={timing.status} /> : null}
       breadcrumbs={breadcrumbs}
       onBack={onBack}
       onClose={onClose}
-      minHeightClass="min-h-[36rem]"
     >
       {loading ? (
-        <div className="pt-3">
-          <DialogMessage tone="loading">Laster avtaledetaljer...</DialogMessage>
-        </div>
+        <DialogSkeleton label="Laster avtaledetaljer">
+          <DialogSection title="Generelt">
+            <DialogFactsSkeleton count={10} />
+          </DialogSection>
+          <DialogSection title="Kontaktpersoner">
+            <DialogRowsSkeleton rows={2} />
+          </DialogSection>
+          <DialogSection title="Maskiner inkludert">
+            <DialogRowsSkeleton rows={3} />
+          </DialogSection>
+        </DialogSkeleton>
       ) : error ? (
-        <div className="pt-3">
-          <DialogMessage tone="error">{error}</DialogMessage>
-        </div>
+        <DialogNotice tone="error">{error}</DialogNotice>
       ) : localRental && timing ? (
         <>
           <DialogSection title="Generelt">
@@ -142,10 +161,10 @@ export default function RentalDetailsDialog({
                   durationDays={getAgreementDurationDays(localRental.startDate, localRental.endDate)}
                 />
               </GridFact>
-              <GridFact label="Prosjektnummer">{text(localRental.projectNumber, "font-mono")}</GridFact>
-              <GridFact label="Plassering">{text(localRental.location)}</GridFact>
-              <GridFact label="Maskinfører">{text(localRental.machineOperator)}</GridFact>
-              <GridFact label="Opprettet av">{text(localRental.createdBy)}</GridFact>
+              <GridFact label="Prosjektnummer">{gridText(localRental.projectNumber, "font-mono")}</GridFact>
+              <GridFact label="Plassering">{gridText(localRental.location)}</GridFact>
+              <GridFact label="Maskinfører">{gridText(localRental.machineOperator)}</GridFact>
+              <GridFact label="Opprettet av">{gridText(localRental.createdBy)}</GridFact>
               <GridFact label="Vi forsikrer">{yesNo(localRental.insuranceIncluded)}</GridFact>
               <GridFact label="Kontraktpris">{yesNo(localRental.contractPrice)}</GridFact>
               <GridFact label="Kommentar" wide>
@@ -170,9 +189,7 @@ export default function RentalDetailsDialog({
           />
         </>
       ) : (
-        <div className="pt-3">
-          <DialogMessage>Fant ikke avtaledetaljer.</DialogMessage>
-        </div>
+        <DialogNotice>Fant ikke avtaledetaljer.</DialogNotice>
       )}
     </DialogFrame>
   );
@@ -222,7 +239,7 @@ function ContactPersonsSection({ rental }: { rental: RentalDetails }) {
       id: "email",
       header: "E-post",
       className: "max-w-[18rem]",
-      cell: (person) => text(person.email, "block truncate"),
+      cell: (person) => gridText(person.email, "block truncate"),
     },
   ];
 
@@ -231,9 +248,7 @@ function ContactPersonsSection({ rental }: { rental: RentalDetails }) {
       {contactPersons.length === 0 ? (
         <DialogMessage>Ingen avtale- eller kundekontakt registrert.</DialogMessage>
       ) : (
-        <DialogTable>
-          <DataGrid embedded rows={contactPersons} columns={columns} getRowId={(person) => person.kind} rowNoun="kontakter" />
-        </DialogTable>
+        <DataGrid embedded rows={contactPersons} columns={columns} getRowId={(person) => person.kind} rowNoun="kontakter" />
       )}
     </DialogSection>
   );
@@ -281,7 +296,7 @@ function MachinesSection({
       id: "make",
       header: "Merke",
       sortValue: (machine) => machine.make ?? null,
-      cell: (machine) => text(machine.make),
+      cell: (machine) => gridText(machine.make),
     },
     {
       id: "id",
@@ -298,24 +313,17 @@ function MachinesSection({
       {machines.length === 0 ? (
         <DialogMessage>Ingen maskiner knyttet til avtalen.</DialogMessage>
       ) : (
-        <DialogTable>
-          <DataGrid
-            embedded
-            rows={machines}
-            columns={columns}
-            getRowId={(machine, index) => `${machine.id ?? "maskin"}-${index}`}
-            pageSizeOptions={[10, 25, 50]}
-            rowNoun="maskiner"
-          />
-        </DialogTable>
+        <DataGrid
+          embedded
+          rows={machines}
+          columns={columns}
+          getRowId={(machine, index) => `${machine.id ?? "maskin"}-${index}`}
+          pageSizeOptions={[10, 25, 50]}
+          rowNoun="maskiner"
+        />
       )}
     </DialogSection>
   );
-}
-
-function text(value: string | number | null | undefined, className = "") {
-  const shown = value === null || value === undefined ? "" : String(value).trim();
-  return shown ? <span className={className}>{shown}</span> : <GridMuted>-</GridMuted>;
 }
 
 function yesNo(value: boolean | null | undefined) {

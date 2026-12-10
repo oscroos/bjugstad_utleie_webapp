@@ -2,12 +2,11 @@
 import { cache } from "react";
 import { query } from "@/lib/db";
 import type {
-    MachinesFC,
-    MachineFeature,
     MachineListEntry,
-    MachinesData,
-    MachinePositionHistoryEntry,
+    MachineLocationHistory,
     MachineAgreementSummary,
+    MapMachine,
+    MapMachinesPayload,
 } from "@/types/machines";
 import { IS_DEV } from "./constants";
 import {
@@ -16,20 +15,50 @@ import {
     type AgreementPayload,
 } from "@/lib/agreements";
 
-// Fetch machines (with or without coordinates) for the Kart view.
-export async function getVisibleMachinesForUser(
-    user?: { id?: string | null; role?: string | null } | null,
-): Promise<MachinesData> {
-    if (!user?.id) {
-        return { features: { type: "FeatureCollection", features: [] }, list: [] };
-    }
+type MachineViewer = { id?: string | null; role?: string | null } | null | undefined;
 
-    const isAdmin = user.role === "super_admin";
+/**
+ * The machines the user may see, for the Kart tab: each machine once, without
+ * empty fields, and each rental agreement once however many machines are on it.
+ */
+export async function getMapMachinesForUser(user?: MachineViewer): Promise<MapMachinesPayload> {
+    return toMapMachinesPayload(await listVisibleMachinesForUser(user));
+}
 
-    if (isAdmin) {
-        const list = await getAllMachinesList();
-        return { features: buildFeatureCollection(list), list };
-    }
+function toMapMachinesPayload(list: MachineListEntry[]): MapMachinesPayload {
+    const agreements = new Map<string, MachineAgreementSummary>();
+    const machines = list.map((entry): MapMachine => {
+        const id = String(entry.id);
+        const name = entry.name?.trim();
+        const machine: MapMachine = { id, name: name && name !== "N/A" ? name : `Maskin ${id}` };
+
+        const oem = entry.oem_name?.trim();
+        if (oem && oem !== "N/A") machine.oem = oem;
+        const category = entry.category?.trim();
+        if (category) machine.category = category;
+        if (entry.lat != null && entry.lng != null && Number.isFinite(entry.lat) && Number.isFinite(entry.lng)) {
+            machine.lat = entry.lat;
+            machine.lng = entry.lng;
+            if (entry.last_pos_reported_at) machine.seenAt = entry.last_pos_reported_at;
+        }
+
+        const agreement = entry.active_agreement;
+        if (agreement?.id) {
+            machine.agreementId = agreement.id;
+            if (!agreements.has(agreement.id)) agreements.set(agreement.id, agreement);
+        }
+        return machine;
+    });
+
+    return { machines, agreements: [...agreements.values()] };
+}
+
+async function listVisibleMachinesForUser(user?: MachineViewer): Promise<MachineListEntry[]> {
+    if (!user?.id) return [];
+
+    // Super admins see every machine in the register. They get no rental
+    // information here: that would mean downloading every rental there is.
+    if (user.role === "super_admin") return getAllMachinesList();
 
     const agreements = await fetchAgreementsForUser(user.id, user.role);
     const { active } = splitAgreementsByStatus(agreements);
@@ -77,7 +106,7 @@ export async function getVisibleMachinesForUser(
 
     list.sort((a, b) => a.name.localeCompare(b.name, "nb-NO", { sensitivity: "base" }));
 
-    return { features: buildFeatureCollection(list), list };
+    return list;
 }
 
 export async function getMachineLocationById(
@@ -127,12 +156,23 @@ export async function canUserAccessMachine(
     );
 }
 
+/**
+ * The most positions returned for one machine. A machine that reports every
+ * minute gathers tens of thousands of positions in a month; the map only needs
+ * the recent ones, and an unbounded answer gets slow to fetch and to draw.
+ */
+export const MACHINE_HISTORY_LIMIT = 5000;
+
+/** A machine's most recent positions, oldest first. */
 export async function getMachineLocationHistoryById(
     id: string | number,
-): Promise<MachinePositionHistoryEntry[]> {
+    limit: number = MACHINE_HISTORY_LIMIT,
+): Promise<MachineLocationHistory> {
     const machineId = String(id ?? "").trim();
-    if (!machineId) return [];
+    if (!machineId) return { history: [], truncated: false };
 
+    // Newest first, so the limit keeps the recent positions. One row more than
+    // the limit is asked for, which tells whether anything was left out.
     const { rows } = await query(
         `
         SELECT
@@ -148,12 +188,16 @@ export async function getMachineLocationHistoryById(
             km
         FROM machine_position_history
         WHERE machine_id::text = $1::text
-        ORDER BY reported_at ASC, id ASC;
+        ORDER BY reported_at DESC, id DESC
+        LIMIT $2;
         `,
-        [machineId],
+        [machineId, limit + 1],
     );
 
-    return rows.map((row: any) => ({
+    const truncated = rows.length > limit;
+    const recent = truncated ? rows.slice(0, limit) : rows;
+
+    const history = recent.reverse().map((row: any) => ({
         id: String(row.id),
         source: String(row.source ?? ""),
         reported_at: new Date(row.reported_at).toISOString(),
@@ -165,6 +209,8 @@ export async function getMachineLocationHistoryById(
         heading: row.heading != null ? Number(row.heading) : null,
         km: row.km != null ? Number(row.km) : null,
     }));
+
+    return { history, truncated };
 }
 
 const getAllMachinesList = cache(async (): Promise<MachineListEntry[]> => {
@@ -258,30 +304,6 @@ function toMachineListEntry(row: any): MachineListEntry {
         lat: row.lat != null ? Number(row.lat) : null,
         lng: row.lng != null ? Number(row.lng) : null,
     };
-}
-
-function buildFeatureCollection(list: MachineListEntry[]): MachinesFC {
-    const features: MachineFeature[] = list
-        .filter((entry) => Number.isFinite(entry.lat) && Number.isFinite(entry.lng))
-        .map((entry): MachineFeature => ({
-            type: "Feature",
-            geometry: {
-                type: "Point",
-                coordinates: [Number(entry.lng), Number(entry.lat)],
-            },
-            properties: {
-                id: entry.id,
-                name: entry.name,
-                oem_name: entry.oem_name,
-                category: entry.category,
-                active_agreement_id: entry.active_agreement_id,
-                active_customer_id: entry.active_customer_id,
-                active_customer_name: entry.active_customer_name,
-                last_pos_reported_at: entry.last_pos_reported_at,
-            },
-        }));
-
-    return { type: "FeatureCollection", features };
 }
 
 function collectAgreementMachines(

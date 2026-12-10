@@ -29,8 +29,9 @@ export async function GET(
       return NextResponse.json({ error: "Maskin ikke funnet" }, { status: 404 });
     }
 
-    const history = await getMachineLocationHistoryById(normalizedId);
-    return NextResponse.json({ history });
+    // The most recent positions only; `truncated` tells the map that older ones exist.
+    const { history, truncated } = await getMachineLocationHistoryById(normalizedId);
+    return NextResponse.json({ history, truncated });
   } catch (error) {
     console.error("Failed to fetch machine location history", error);
     return NextResponse.json(

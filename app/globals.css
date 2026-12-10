@@ -24,23 +24,30 @@ body {
   box-shadow: none;
 }
 
-.datatable-scroll-compact {
-  scrollbar-width: thin;
-  scrollbar-color: #cbd5e1 transparent;
+/* Maps: the map library's own buttons (zoom, my position) in the app's look. */
+.app-map .maplibregl-ctrl-group:not(:empty) {
+  border-radius: 8px;
+  box-shadow:
+    0 0 0 1px #cbd5e1,
+    0 1px 2px rgba(15, 23, 42, 0.08);
 }
 
-.datatable-scroll-compact::-webkit-scrollbar {
-  width: 8px;
-  height: 8px;
+.app-map .maplibregl-ctrl-group button:first-child {
+  border-radius: 8px 8px 0 0;
 }
 
-.datatable-scroll-compact::-webkit-scrollbar-track {
-  background: transparent;
+.app-map .maplibregl-ctrl-group button:last-child {
+  border-radius: 0 0 8px 8px;
 }
 
-.datatable-scroll-compact::-webkit-scrollbar-thumb {
-  background-color: #cbd5e1;
-  border-radius: 9999px;
-  border: 2px solid transparent;
-  background-clip: padding-box;
+.app-map .maplibregl-ctrl-group button:only-child {
+  border-radius: 8px;
+}
+
+/* The Kart tab: the list docked at the bottom lies on top of the map, so the
+   map's own corner pieces (scale, attribution) are lifted clear of it. The
+   page keeps --kart-dock equal to the list's height. */
+.kart-map .maplibregl-ctrl-bottom-left,
+.kart-map .maplibregl-ctrl-bottom-right {
+  bottom: var(--kart-dock, 0px);
 }

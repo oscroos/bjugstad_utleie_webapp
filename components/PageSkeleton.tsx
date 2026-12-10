@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import KartLoadingShell from "@/app/(main)/kart/KartLoadingShell";
 import { ProjectWorkspaceSkeleton } from "@/app/(main)/prosjekter/ProjectSkeletons";
 import { SkeletonBar as Bar, SkeletonRows as RowBars } from "@/components/SkeletonParts";
 import { PAGE_HEADERS, type PageHeaderRoute } from "@/lib/page-headers";
@@ -71,7 +72,7 @@ export function RouteSkeleton({ href }: { href: string }) {
     case "/dokumenter":
       return <DocumentsSkeleton />;
     case "/kart":
-      return <MapSkeleton />;
+      return <KartLoadingShell />;
     case "/prosjekter":
       return <ProjectWorkspaceSkeleton />;
     case "/":
@@ -269,35 +270,20 @@ function FormAndTableSkeleton({ fields, rows, radius = "rounded-2xl" }: { fields
 // Maskiner, Dokumenter, Kart and the start page
 // ---------------------------------------------------------------------------
 
-function MachinesSkeleton() {
+/**
+ * Maskiner: a row of filters, then key figures and a grid. Also used inside the
+ * page while the machines are being fetched, and while its analysis is loaded.
+ */
+export function MachinesSkeleton() {
   return (
-    <>
-      <Bar className="h-4 w-24" />
-      <div className="grid gap-6 xl:grid-cols-[1.12fr_0.88fr]">
-        <section className="rounded-[26px] border border-slate-200 bg-white shadow-sm">
-          <div className="space-y-2 border-b border-slate-100 px-6 py-5">
-            <div className="h-6 w-48 rounded bg-slate-200" />
-            <Bar className="h-3 w-72 max-w-full" />
-          </div>
-          <div className="space-y-3 px-4 py-4">
-            {[0, 1, 2, 3, 4, 5].map((index) => (
-              <Bar key={index} className="h-11" />
-            ))}
-          </div>
-        </section>
-        <section className="rounded-[26px] border border-slate-200 bg-white p-4 shadow-sm">
-          <Bar className="h-full min-h-[22rem] rounded-[24px]" />
-        </section>
-      </div>
-      <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
-        {[0, 1, 2].map((index) => (
-          <div key={index} className="space-y-3 rounded-[24px] border border-slate-200 bg-white p-4 shadow-sm">
-            <Bar className="h-4 w-32" />
-            <Bar className="h-9 w-full" />
-          </div>
+    <div className="space-y-4">
+      <div className="flex flex-wrap items-center gap-2">
+        {["w-44", "w-40", "w-36"].map((width) => (
+          <Bar key={width} className={`h-8 rounded-lg ${width}`} />
         ))}
       </div>
-    </>
+      <GridSkeleton />
+    </div>
   );
 }
 
@@ -336,20 +322,6 @@ function DocumentsSkeleton() {
         </div>
       </section>
     </Frame>
-  );
-}
-
-function MapSkeleton() {
-  return (
-    <div
-      role="status"
-      aria-busy="true"
-      aria-label="Laster kart"
-      className="flex h-screen w-full items-center justify-center gap-3 bg-slate-100 text-sm text-slate-500"
-    >
-      <div className="h-5 w-5 animate-spin rounded-full border-2 border-slate-200 border-t-blue-600" />
-      Laster kart...
-    </div>
   );
 }
 

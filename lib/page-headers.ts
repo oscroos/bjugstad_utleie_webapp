@@ -16,7 +16,7 @@ export const PAGE_HEADERS = {
   },
   "/maskiner": {
     title: "Maskiner",
-    subtitle: "Velg maskiner og analyseoppsett for å se et samlet dashboard for drift, energi og utslipp.",
+    subtitle: "Maskinene dine med leieavtale, prosjekt, sporingsstatus og kjørt distanse.",
   },
   "/profil": {
     title: "Min profil",

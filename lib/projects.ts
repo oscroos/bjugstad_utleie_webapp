@@ -1,4 +1,4 @@
-import type { ClientType, ContractType, FieldType, KpiMetric, ProjectStatus } from "@prisma/client";
+import type { ClientType, ContractType, FieldType, KpiMetric, Prisma, ProjectStatus } from "@prisma/client";
 import {
   evaluateProjectKpi,
   KPI_METRIC_LABELS,
@@ -691,6 +691,74 @@ function dropClosingPoint(coordinates: Array<[number, number]>) {
 
 function roundCoordinate(value: number) {
   return Math.round(value * 1e6) / 1e6;
+}
+
+/** A site zone together with the project it belongs to, for the map of all zones (the Kart tab). */
+export type ProjectZoneOnMap = ProjectZone & {
+  projectId: string;
+  projectNumber: string;
+  projectName: string;
+  customerId: number;
+  customerName: string | null;
+};
+
+/**
+ * Every site zone in the projects the user may open, ordered by project. The
+ * rule is the one in requireProjectRole: super admins get all projects, company
+ * admins all projects of their companies, and other users the projects they take
+ * part in, as long as they still belong to the project's company. Archived
+ * projects are left out, as in the project list.
+ */
+export async function listProjectZonesForUser(
+  userId: string,
+  role?: string | null,
+): Promise<ProjectZoneOnMap[]> {
+  const rows = await prisma.projectZone.findMany({
+    where: { project: projectsOpenToUser(userId, role) },
+    select: {
+      id: true,
+      name: true,
+      color: true,
+      geometry: true,
+      project: {
+        select: {
+          id: true,
+          projectNumber: true,
+          name: true,
+          customerId: true,
+          customer: { select: { name: true } },
+        },
+      },
+    },
+    orderBy: [{ project: { name: "asc" } }, { projectId: "asc" }, { sortOrder: "asc" }, { createdAt: "asc" }],
+  });
+
+  const zones: ProjectZoneOnMap[] = [];
+  for (const row of rows) {
+    // A zone whose stored geometry cannot be read is skipped, as on the project page.
+    const zone = toProjectZone(row);
+    if (!zone) continue;
+    zones.push({
+      ...zone,
+      projectId: row.project.id,
+      projectNumber: row.project.projectNumber,
+      projectName: row.project.name,
+      customerId: row.project.customerId,
+      customerName: row.project.customer.name,
+    });
+  }
+  return zones;
+}
+
+function projectsOpenToUser(userId: string, role?: string | null): Prisma.ProjectWhereInput {
+  if (role === "super_admin") return { status: { not: ARCHIVED_STATUS } };
+  return {
+    status: { not: ARCHIVED_STATUS },
+    OR: [
+      { customer: { accesses: { some: { userId, role: "admin" } } } },
+      { participants: { some: { userId } }, customer: { accesses: { some: { userId } } } },
+    ],
+  };
 }
 
 // ---------------------------------------------------------------------------

@@ -7,7 +7,14 @@ function isPublicPath(pathname: string) {
   return pathname.startsWith("/login") || pathname.startsWith("/onboarding");
 }
 
-export default function RouteShell({ children }: { children: React.ReactNode }) {
+export default function RouteShell({
+  children,
+  sidebarCollapsed = false,
+}: {
+  children: React.ReactNode;
+  /** The user's last choice for the sidebar (folded or open), from its cookie. */
+  sidebarCollapsed?: boolean;
+}) {
   const pathname = usePathname();
   const useFade = pathname !== "/kart";
   const contentClassName = useFade
@@ -18,5 +25,9 @@ export default function RouteShell({ children }: { children: React.ReactNode }) 
     return <main className="min-h-screen overflow-y-auto">{children}</main>;
   }
 
-  return <AppShell contentClassName={contentClassName}>{children}</AppShell>;
+  return (
+    <AppShell contentClassName={contentClassName} initialSidebarCollapsed={sidebarCollapsed}>
+      {children}
+    </AppShell>
+  );
 }

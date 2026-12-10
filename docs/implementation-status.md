@@ -232,12 +232,14 @@ The staged implementation approach is documented in `docs/phase-4-implementation
 
 ### Implemented
 
-- `/maskiner` contains the intended dashboard structure with filters, charts, map, usage, energy, CO2, and idle-time views.
+- `/maskiner` has an overview built on real data ("Oversikt"), which is what customers see: the machines the viewer may see, each with its rental agreement, customer, project, tracking status, last reported position time, control date, and distance driven over the last 30 days from the tracking unit's odometer (where no odometer is sent, the days the machine moved are counted instead, from how far apart the day's positions lie). The list can be exported as CSV.
+- Super admins start on a second view, "Dashboard", marked as example data: operating hours, idle share, energy, and CO2 per day, week, or month. It covers the viewer's real machines that have a tracking unit, but every figure in it, and each machine's drivetrain, is generated in `app/(main)/maskiner/dashboard-data.ts`.
+- The two views share one set of filters, kept in `MachinesView.tsx`: customer, project, category, rental status, and hand-picked machines. A choice holds when the view is changed. The dashboard adds the period.
 - Existing machine detail, customer, agreement, and current-location functionality provides part of the required data foundation.
 
 ### Remaining work
 
-- Replace `DUMMY_MACHINES` and generated chart data in the dashboard with real telemetry, machine, customer, and agreement data.
+- Replace the generated figures in the dashboard with real telemetry. No provider sends operating hours, fuel, energy, or emissions today; only positions and, from Trackunit, an odometer are stored.
 - Implement the active-fleet business rule: owned machines plus rented machines with active agreements only, while excluding registered/pickup machines from fleet and map views.
 - Add historical period queries and consistent ownership categories for owned, rented, and subcontractor equipment.
 - Implement Fleet AI with access controls, usage limits, context assembly, and clear no-data behavior.
@@ -255,8 +257,9 @@ The staged implementation approach is documented in `docs/phase-4-implementation
 
 ### Relevant files
 
-- `app/(main)/maskiner/MachinesDashboard.tsx`
-- `app/(main)/maskiner/page.tsx`
+- `app/(main)/maskiner/page.tsx`, `MachinesView.tsx` (the shared filters and the switch between the views)
+- `app/(main)/maskiner/MachinesOverview.tsx`, `machines-data.ts`, and `lib/machine-overview.ts` (overview on real data)
+- `app/(main)/maskiner/MachinesDashboard.tsx`, `dashboard-data.ts` (the dashboard: example figures for the real machines)
 - `app/(main)/avtaler/`
 - `app/api/machines/`
 - `app/api/agreements/route.ts`

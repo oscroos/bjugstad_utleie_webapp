@@ -47,3 +47,10 @@ export const SESSION_USER_FIELDS = [
 // can land straight on it instead of showing a list first.
 export const LAST_PROJECT_COOKIE = "bu_last_project";
 export const LAST_PROJECT_COOKIE_MAX_AGE_SECONDS = 365 * 24 * 60 * 60; // 1 year
+
+// Cookie that remembers whether the user has folded the sidebar down to its
+// icons. A cookie, so the server can draw the page the right way at once.
+export const SIDEBAR_COOKIE = "bu_sidebar";
+export const SIDEBAR_COOKIE_COLLAPSED = "collapsed";
+export const SIDEBAR_COOKIE_OPEN = "open";
+export const SIDEBAR_COOKIE_MAX_AGE_SECONDS = 365 * 24 * 60 * 60; // 1 year

@@ -4,6 +4,10 @@ export const standardButtonClass =
 export const standardButtonCompactClass =
   "cursor-pointer inline-flex items-center justify-center gap-2 rounded-lg bg-slate-900 px-3 py-2 text-sm font-semibold text-white shadow-sm transition hover:bg-slate-700 disabled:cursor-not-allowed disabled:bg-slate-300";
 
+/** The dark button in a small size, next to secondaryButtonSmallClass: the main action on a small card. */
+export const standardButtonSmallClass =
+  "cursor-pointer inline-flex items-center justify-center gap-1.5 whitespace-nowrap rounded-lg border border-slate-900 bg-slate-900 px-2.5 py-1.5 text-xs font-semibold text-white shadow-sm transition hover:border-slate-700 hover:bg-slate-700 disabled:cursor-not-allowed disabled:border-slate-300 disabled:bg-slate-300";
+
 /** White with a grey outline, for the action next to the main one: "Lukk", "Avbryt". */
 export const secondaryButtonClass =
   "cursor-pointer inline-flex items-center justify-center gap-2 rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-semibold text-slate-700 shadow-sm transition hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50";

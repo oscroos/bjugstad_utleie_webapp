@@ -1,34 +1,68 @@
+import { SkeletonBar, SkeletonRows } from "@/components/SkeletonParts";
+import {
+  KART_DOCK_BODY_CLASS,
+  KART_DOCK_CLASS,
+  KART_DOCK_FILTER_CLASS,
+  KART_DOCK_STRIP_CLASS,
+  KART_DOCK_TABS_CLASS,
+  KART_ROOT_CLASS,
+  kartDockTabClass,
+} from "./kart-layout";
+
+// The Kart tab's loading placeholder. It mirrors the page: the map area with
+// its buttons at the top left, and the list docked at the bottom with its two
+// tabs. It is built from the page's own class names (kart-layout.ts).
+
 export default function KartLoadingShell() {
-    return (
-        <div className="flex h-screen w-full flex-col bg-slate-100">
-            <div className="relative flex-1 overflow-hidden bg-slate-200">
-                <div className="absolute inset-0 bg-[radial-gradient(circle_at_top,_rgba(148,163,184,0.22),_transparent_48%)]" />
-                <div className="absolute left-3 top-3 flex flex-col gap-2">
-                    <div className="h-11 w-28 rounded-full border border-slate-300 bg-white/90 shadow-sm" />
-                    <div className="h-11 w-28 rounded-full border border-slate-300 bg-white/80 shadow-sm" />
-                    <div className="h-11 w-28 rounded-full border border-slate-300 bg-white/70 shadow-sm" />
-                    <div className="h-11 w-28 rounded-full border border-slate-300 bg-white/60 shadow-sm" />
-                </div>
-                <div className="absolute inset-0 flex items-center justify-center">
-                    <div className="rounded-2xl border border-slate-200 bg-white/90 px-5 py-3 text-sm font-medium text-slate-600 shadow-sm">
-                        Laster kart...
-                    </div>
-                </div>
-            </div>
+  return (
+    <div role="status" aria-busy="true" aria-label="Laster kart" className={KART_ROOT_CLASS}>
+      <div className="absolute left-3 right-14 top-3 flex flex-wrap gap-2">
+        <SkeletonBar className="h-8 w-28 rounded-lg bg-white shadow-sm" />
+        <SkeletonBar className="h-8 w-36 rounded-lg bg-white shadow-sm" />
+        <SkeletonBar className="h-8 w-32 rounded-lg bg-white shadow-sm" />
+      </div>
 
-            <div className="h-1.5 w-full bg-slate-300" />
-
-            <div className="h-[320px] border-t border-slate-200 bg-white">
-                <div className="flex h-14 items-center border-b border-slate-200 px-4">
-                    <div className="h-4 w-32 rounded bg-slate-200" />
-                </div>
-                <div className="space-y-3 p-4">
-                    <div className="h-12 rounded-xl bg-slate-100" />
-                    <div className="h-12 rounded-xl bg-slate-100" />
-                    <div className="h-12 rounded-xl bg-slate-100" />
-                    <div className="h-12 rounded-xl bg-slate-100" />
-                </div>
-            </div>
+      <section className={KART_DOCK_CLASS}>
+        <div className={KART_DOCK_STRIP_CLASS}>
+          <div className={KART_DOCK_TABS_CLASS}>
+            <span className={kartDockTabClass(true)}>Maskiner</span>
+            <span className={kartDockTabClass(false)}>Anleggssoner</span>
+          </div>
+          <KartFilterSkeleton />
         </div>
-    );
+        <div className={KART_DOCK_BODY_CLASS}>
+          <KartRowsSkeleton />
+        </div>
+      </section>
+    </div>
+  );
+}
+
+/**
+ * Stands in for a list's filter and search field while its rows are being
+ * fetched. It takes the room they will take, so the list does not move when
+ * they arrive.
+ */
+export function KartFilterSkeleton() {
+  return (
+    <div aria-hidden="true" className={KART_DOCK_FILTER_CLASS}>
+      <SkeletonBar className="h-8 w-72 max-w-full rounded-lg" />
+      <SkeletonBar className="h-8 w-full rounded-lg sm:w-72" />
+    </div>
+  );
+}
+
+/** A list while its rows are being fetched: the heading strip and one bar per row. Fills the box it is put in. */
+export function KartRowsSkeleton({ label }: { label?: string }) {
+  return (
+    <div
+      role={label ? "status" : undefined}
+      aria-busy={label ? "true" : undefined}
+      aria-label={label}
+      className="h-full overflow-hidden"
+    >
+      <div className="h-9 border-b border-slate-200 bg-slate-50" />
+      <SkeletonRows rows={12} className="h-11 px-4" />
+    </div>
+  );
 }

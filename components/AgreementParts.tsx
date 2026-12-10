@@ -31,8 +31,17 @@ export function AgreementStatusPill({ status }: { status: AgreementStatus }) {
  * How long the agreement has run. Most agreements have no end date, so the time
  * since the start is the figure that is always there; agreements with an end
  * date also get a bar for the share of the period used and the days left.
+ * `compact` leaves the bar out, for a grid with many columns.
  */
-export function AgreementDuration({ timing, durationDays }: { timing: AgreementTiming; durationDays: number | null }) {
+export function AgreementDuration({
+  timing,
+  durationDays,
+  compact = false,
+}: {
+  timing: AgreementTiming;
+  durationDays: number | null;
+  compact?: boolean;
+}) {
   if (timing.status === "UPCOMING") {
     return (
       <span className="text-sky-700">
@@ -54,12 +63,14 @@ export function AgreementDuration({ timing, durationDays }: { timing: AgreementT
       className="inline-flex items-center gap-2"
       title={`Har løpt i ${ran ?? "ukjent tid"}. ${numberFormat.format(timing.daysLeft)} ${timing.daysLeft === 1 ? "dag" : "dager"} igjen.`}
     >
-      <span className="h-1.5 w-16 overflow-hidden rounded-full bg-slate-100">
-        <span
-          className={`block h-full rounded-full ${GRID_TONES[AGREEMENT_STATUS[timing.status].tone].bar}`}
-          style={{ width: `${Math.round((timing.progress ?? 0) * 100)}%` }}
-        />
-      </span>
+      {compact ? null : (
+        <span className="h-1.5 w-16 overflow-hidden rounded-full bg-slate-100">
+          <span
+            className={`block h-full rounded-full ${GRID_TONES[AGREEMENT_STATUS[timing.status].tone].bar}`}
+            style={{ width: `${Math.round((timing.progress ?? 0) * 100)}%` }}
+          />
+        </span>
+      )}
       <span className={`tabular-nums ${timing.status === "ENDING" ? "font-semibold text-amber-700" : "text-slate-700"}`}>
         {formatDayCount(timing.daysLeft)} igjen
       </span>

@@ -1,5 +1,14 @@
 import { describe, expect, it } from "vitest";
-import { countPointsInRing, isPointInRing, type LngLat } from "@/lib/geo";
+import {
+  boundsOfPoints,
+  centerOfBounds,
+  countPointsInRing,
+  isPointInBounds,
+  isPointInRing,
+  mergeBounds,
+  polygonAreaSquareMeters,
+  type LngLat,
+} from "@/lib/geo";
 
 // The "Anleggsområde" test zone in Bjørvika, as [lng, lat].
 const site: LngLat[] = [
@@ -47,6 +56,79 @@ describe("machines inside a site zone", () => {
     expect(countPointsInRing(machines, site)).toBe(2);
     expect(countPointsInRing(machines, site.slice(0, 2))).toBe(0);
     expect(countPointsInRing([], site)).toBe(0);
+  });
+});
+
+describe("the size of a zone", () => {
+  // 200 m by 200 m at 60° north: a degree of longitude is half as long there as a degree of latitude.
+  const metresPerDegree = (6371008.8 * Math.PI) / 180;
+  const height = 200 / metresPerDegree;
+  const width = 200 / (metresPerDegree * Math.cos((60 * Math.PI) / 180));
+  const square: LngLat[] = [
+    [10, 60 - height / 2],
+    [10 + width, 60 - height / 2],
+    [10 + width, 60 + height / 2],
+    [10, 60 + height / 2],
+  ];
+
+  it("measures the area in square metres", () => {
+    expect(polygonAreaSquareMeters(square)).toBeCloseTo(40_000, 0);
+  });
+
+  it("gives the same area whichever way the ring runs, open or closed", () => {
+    const area = polygonAreaSquareMeters(square);
+    expect(polygonAreaSquareMeters([...square].reverse())).toBeCloseTo(area, 6);
+    expect(polygonAreaSquareMeters([...square, square[0]])).toBeCloseTo(area, 0);
+  });
+
+  it("has no area before it has three corners", () => {
+    expect(polygonAreaSquareMeters(square.slice(0, 2))).toBe(0);
+    expect(polygonAreaSquareMeters([])).toBe(0);
+  });
+});
+
+describe("the box around points", () => {
+  it("finds the corners and skips points without a position", () => {
+    expect(
+      boundsOfPoints([
+        [10.75, 59.91],
+        [5.32, 60.39],
+        [Number.NaN, 59.9],
+        [10.4, 63.43],
+      ]),
+    ).toEqual([
+      [5.32, 59.91],
+      [10.75, 63.43],
+    ]);
+    expect(boundsOfPoints([])).toBeNull();
+    expect(boundsOfPoints([[Number.NaN, Number.NaN]])).toBeNull();
+  });
+
+  it("merges two boxes, either of which may be missing", () => {
+    const oslo = boundsOfPoints([
+      [10.7, 59.9],
+      [10.8, 59.95],
+    ]);
+    const bergen = boundsOfPoints([[5.32, 60.39]]);
+    expect(mergeBounds(oslo, bergen)).toEqual([
+      [5.32, 59.9],
+      [10.8, 60.39],
+    ]);
+    expect(mergeBounds(oslo, null)).toBe(oslo);
+    expect(mergeBounds(null, bergen)).toBe(bergen);
+    expect(mergeBounds(null, null)).toBeNull();
+  });
+
+  it("tells whether a point is in a box, edges included, and finds its middle", () => {
+    const box = boundsOfPoints([
+      [10, 59],
+      [12, 61],
+    ])!;
+    expect(isPointInBounds([11, 60], box)).toBe(true);
+    expect(isPointInBounds([10, 59], box)).toBe(true);
+    expect(isPointInBounds([12.01, 60], box)).toBe(false);
+    expect(isPointInBounds([11, 58.99], box)).toBe(false);
+    expect(centerOfBounds(box)).toEqual([11, 60]);
   });
 });
 

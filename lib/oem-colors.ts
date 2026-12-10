@@ -43,7 +43,3 @@ export function normalizeOemColorKey(oemName: string | null | undefined) {
 export function getOemColor(oemName: string | null | undefined) {
     return OEM_COLORS[normalizeOemColorKey(oemName)];
 }
-
-export function getOemColorMatchEntries() {
-    return Object.entries(OEM_COLOR_ALIASES).flatMap(([alias, key]) => [alias, OEM_COLORS[key]]);
-}

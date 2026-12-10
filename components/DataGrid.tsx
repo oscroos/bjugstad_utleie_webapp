@@ -1,13 +1,13 @@
 "use client";
 
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { IconArrowDown, IconArrowUp, IconChevronLeft, IconChevronRight, IconSelector } from "@tabler/icons-react";
 
-// The new table design ("data grid"), tried out on the Avtaler tab.
+// The app's table ("data grid").
 //
-// Compared with DataTable it is denser and quieter: hairline borders, small
-// uppercase headings, tabular figures, one sort arrow instead of a button pair
-// per column, and colour used only where it carries meaning (a status marker at
+// It is dense and quiet: hairline borders, small uppercase headings, tabular
+// figures, one sort arrow per column, and colour used only where it carries
+// meaning (a status marker at
 // the start of the row, status pills, progress bars). Filtering lives in the
 // toolbar above the grid, not in the column headings.
 
@@ -48,6 +48,20 @@ type DataGridProps<T> = {
    * footer is left out while everything fits on one page.
    */
   embedded?: boolean;
+  /**
+   * For a grid in a panel of a fixed height: the grid fills the panel, the
+   * column headings stay in place while the rows scroll under them, and the
+   * footer sits at the bottom. The grid has no frame of its own.
+   */
+  fillHeight?: boolean;
+  /** Less space between the columns, for a grid with many of them. */
+  dense?: boolean;
+  /**
+   * Brings a row into view: the grid turns to the row's page and scrolls to it.
+   * For a row that was picked somewhere else, for example on a map. Pass a new
+   * object for every request; `seq` only has to differ from the last one.
+   */
+  reveal?: { rowId: string; seq: number } | null;
 };
 
 const collator = new Intl.Collator("nb-NO", { numeric: true, sensitivity: "base" });
@@ -67,10 +81,14 @@ export default function DataGrid<T>({
   pageSizeOptions = [25, 50, 100],
   rowNoun = "rader",
   embedded = false,
+  fillHeight = false,
+  dense = false,
+  reveal = null,
 }: DataGridProps<T>) {
   const [sort, setSort] = useState<SortState>(defaultSort ?? null);
   const [pageSize, setPageSize] = useState(pageSizeOptions[0]);
   const [page, setPage] = useState(1);
+  const tableRef = useRef<HTMLTableElement>(null);
 
   const sortedRows = useMemo(() => {
     const column = sort ? columns.find((entry) => entry.id === sort.columnId) : undefined;
@@ -99,6 +117,30 @@ export default function DataGrid<T>({
     setPage((current) => Math.min(current, pageCount));
   }, [pageCount]);
 
+  // A reveal request is acted on once, with the rows as they are at that moment.
+  // They are read through a ref, so sorting or filtering afterwards does not
+  // pull the grid back to the revealed row.
+  const revealFromRef = useRef({ sortedRows, getRowId, pageSize });
+  revealFromRef.current = { sortedRows, getRowId, pageSize };
+
+  useEffect(() => {
+    if (!reveal) return;
+    const from = revealFromRef.current;
+    const index = from.sortedRows.findIndex((row, rowIndex) => from.getRowId(row, rowIndex) === reveal.rowId);
+    if (index >= 0) setPage(Math.floor(index / from.pageSize) + 1);
+  }, [reveal]);
+
+  // Scroll to the row once its page is showing.
+  useEffect(() => {
+    if (!reveal) return;
+    for (const row of tableRef.current?.querySelectorAll<HTMLElement>("tr[data-row-id]") ?? []) {
+      if (row.dataset.rowId === reveal.rowId) {
+        row.scrollIntoView({ block: "nearest" });
+        return;
+      }
+    }
+  }, [reveal, page]);
+
   const first = (page - 1) * pageSize;
   const visibleRows = sortedRows.slice(first, first + pageSize);
 
@@ -111,20 +153,33 @@ export default function DataGrid<T>({
   }
 
   // Inside a card or popup the outer columns line up with its 20 px side padding.
-  const edgePadding = embedded ? "first:pl-5 last:pr-5" : "";
+  // In a dense grid they keep the 16 px of the toolbar above them.
+  const edgePadding = embedded ? "first:pl-5 last:pr-5" : dense ? "first:pl-4 last:pr-4" : "";
+  const cellPadding = dense ? "px-3" : "px-4";
+  // A heading that stays in place needs its own background, and draws its
+  // hairline as a shadow: a border would scroll away with the table.
+  const headingEdge = fillHeight
+    ? "sticky top-0 z-[1] bg-slate-50 shadow-[inset_0_-1px_0_#e2e8f0]"
+    : "border-b border-slate-200";
 
   return (
     <div
       className={
-        embedded
-          ? "overflow-hidden bg-white"
-          : "overflow-hidden rounded-xl border border-slate-200 bg-white shadow-[0_1px_2px_rgba(15,23,42,0.05)]"
+        fillHeight
+          ? "flex h-full min-h-0 flex-col bg-white"
+          : embedded
+            ? "overflow-hidden bg-white"
+            : "overflow-hidden rounded-xl border border-slate-200 bg-white shadow-[0_1px_2px_rgba(15,23,42,0.05)]"
       }
     >
-      {toolbar ? <div className={`border-b border-slate-200 py-3 ${embedded ? "px-5" : "px-4"}`}>{toolbar}</div> : null}
+      {toolbar ? (
+        <div className={`border-b border-slate-200 py-3 ${embedded ? "px-5" : "px-4"} ${fillHeight ? "shrink-0" : ""}`}>
+          {toolbar}
+        </div>
+      ) : null}
 
-      <div className="overflow-x-auto">
-        <table className="min-w-full border-collapse text-[13px] leading-5 text-slate-700">
+      <div className={fillHeight ? "min-h-0 flex-1 overflow-auto overscroll-contain" : "overflow-x-auto"}>
+        <table ref={tableRef} className="min-w-full border-collapse text-[13px] leading-5 text-slate-700">
           <thead>
             <tr className="bg-slate-50">
               {columns.map((column) => {
@@ -135,7 +190,7 @@ export default function DataGrid<T>({
                     key={column.id}
                     scope="col"
                     aria-sort={sorted === "asc" ? "ascending" : sorted === "desc" ? "descending" : undefined}
-                    className={`h-9 whitespace-nowrap border-b border-slate-200 px-4 text-[11px] font-semibold uppercase tracking-wider text-slate-500 ${edgePadding} ${
+                    className={`h-9 whitespace-nowrap ${cellPadding} text-[11px] font-semibold uppercase tracking-wider text-slate-500 ${headingEdge} ${edgePadding} ${
                       column.align === "right" ? "text-right" : "text-left"
                     }`}
                   >
@@ -163,9 +218,11 @@ export default function DataGrid<T>({
           <tbody>
             {visibleRows.map((row, index) => {
               const accent = rowAccent?.(row);
+              const rowId = getRowId(row, first + index);
               return (
                 <tr
-                  key={getRowId(row, first + index)}
+                  key={rowId}
+                  data-row-id={rowId}
                   onClick={onRowClick ? () => onRowClick(row) : undefined}
                   // Also reachable with the keyboard when the row is clickable.
                   tabIndex={onRowClick ? 0 : undefined}
@@ -176,14 +233,17 @@ export default function DataGrid<T>({
                         }
                       : undefined
                   }
+                  // scroll-mt: a revealed row stops below the headings that stay in place.
                   className={`border-b border-slate-100 transition-colors last:border-b-0 hover:bg-slate-50 ${
-                    onRowClick ? "cursor-pointer focus-visible:bg-blue-50 focus-visible:outline-none" : ""
-                  } ${rowClassName?.(row) ?? ""}`}
+                    fillHeight ? "scroll-mt-9" : ""
+                  } ${onRowClick ? "cursor-pointer focus-visible:bg-blue-50 focus-visible:outline-none" : ""} ${
+                    rowClassName?.(row) ?? ""
+                  }`}
                 >
                   {columns.map((column, columnIndex) => (
                     <td
                       key={column.id}
-                      className={`h-11 px-4 py-1.5 align-middle ${edgePadding} ${column.align === "right" ? "text-right tabular-nums" : ""} ${
+                      className={`h-11 ${cellPadding} py-1.5 align-middle ${edgePadding} ${column.align === "right" ? "text-right tabular-nums" : ""} ${
                         column.className ?? ""
                       }`}
                       style={columnIndex === 0 && accent ? { boxShadow: `inset 3px 0 0 ${accent}` } : undefined}
@@ -209,7 +269,7 @@ export default function DataGrid<T>({
       </div>
 
       {embedded && sortedRows.length <= pageSizeOptions[0] ? null : (
-      <div className={`flex flex-wrap items-center justify-between gap-3 border-t border-slate-200 bg-slate-50/70 py-2 text-xs text-slate-600 ${embedded ? "px-5" : "px-4"}`}>
+      <div className={`flex flex-wrap items-center justify-between gap-3 border-t border-slate-200 bg-slate-50/70 py-2 text-xs text-slate-600 ${embedded ? "px-5" : "px-4"} ${fillHeight ? "shrink-0" : ""}`}>
         <span className="tabular-nums">
           {sortedRows.length === 0
             ? `0 ${rowNoun}`

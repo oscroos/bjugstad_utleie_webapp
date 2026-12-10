@@ -1,5 +1,4 @@
 // types/machines.ts
-import type { Feature, FeatureCollection, Point } from "geojson";
 
 export type MachineAgreementMachine = {
     id?: string | number;
@@ -45,17 +44,44 @@ export type MachineProps = {
     last_pos_reported_at: string | null;
 };
 
-export type MachineFeature = Feature<Point, MachineProps>;
-export type MachinesFC = FeatureCollection<Point, MachineProps>;
-
 export type MachineListEntry = MachineProps & {
     lat: number | null;
     lng: number | null;
 };
 
-export type MachinesData = {
-    features: MachinesFC;
-    list: MachineListEntry[];
+/**
+ * A machine as the Kart tab receives it. Every machine is sent once, and empty
+ * fields are left out, so the page stays small with a couple of thousand machines.
+ */
+export type MapMachine = {
+    id: string;
+    name: string;
+    /** The manufacturer, when known. */
+    oem?: string;
+    category?: string;
+    /** Last known position. Both are missing for a machine that has never reported one. */
+    lat?: number;
+    lng?: number;
+    /** When that position was reported, as an ISO time. */
+    seenAt?: string;
+    /** The active rental agreement the machine is on: an id in MapMachinesPayload.agreements. */
+    agreementId?: string;
+};
+
+export type MapMachinesPayload = {
+    machines: MapMachine[];
+    /**
+     * The agreements the machines point to, each one once. Empty for super admins,
+     * who see every machine without the rental lookup.
+     */
+    agreements: MachineAgreementSummary[];
+};
+
+/** A machine's recent positions, oldest first. */
+export type MachineLocationHistory = {
+    history: MachinePositionHistoryEntry[];
+    /** True when the machine has more positions than were returned; the oldest are left out. */
+    truncated: boolean;
 };
 
 export type MachinePositionHistoryEntry = {

@@ -97,16 +97,20 @@ export function GridToolbar({ children }: { children: ReactNode }) {
   return <div className="flex flex-wrap items-center justify-between gap-3">{children}</div>;
 }
 
-/** A segmented filter with a count on each choice. */
+/**
+ * A segmented choice: a filter with a count on each choice, or without counts a
+ * plain switch between views. A choice that cannot be made now is `disabled`,
+ * with a `title` that says why.
+ */
 export function GridSegments<V extends string>({
   label,
   options,
   value,
   onChange,
 }: {
-  /** What the filter is about, for screen readers. */
+  /** What the choice is about, for screen readers. */
   label: string;
-  options: Array<{ value: V; label: string; count: number }>;
+  options: Array<{ value: V; label: string; count?: number; disabled?: boolean; title?: string }>;
   value: V;
   onChange: (value: V) => void;
 }) {
@@ -120,19 +124,23 @@ export function GridSegments<V extends string>({
             type="button"
             role="tab"
             aria-selected={selected}
+            disabled={option.disabled}
+            title={option.title}
             onClick={() => onChange(option.value)}
-            className={`inline-flex cursor-pointer items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-semibold transition ${
-              selected ? "bg-white text-slate-900 shadow-sm" : "text-slate-600 hover:text-slate-900"
+            className={`inline-flex cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-md px-3 py-1.5 text-xs font-semibold transition disabled:cursor-not-allowed disabled:text-slate-400 ${
+              selected ? "bg-white text-slate-900 shadow-sm" : "text-slate-600 hover:text-slate-900 disabled:hover:text-slate-400"
             }`}
           >
             {option.label}
-            <span
-              className={`rounded px-1 text-[11px] tabular-nums ${
-                selected ? "bg-slate-900 text-white" : "bg-slate-200 text-slate-600"
-              }`}
-            >
-              {numberFormat.format(option.count)}
-            </span>
+            {option.count !== undefined ? (
+              <span
+                className={`rounded px-1 text-[11px] tabular-nums ${
+                  selected ? "bg-slate-900 text-white" : "bg-slate-200 text-slate-600"
+                }`}
+              >
+                {numberFormat.format(option.count)}
+              </span>
+            ) : null}
           </button>
         );
       })}
@@ -318,7 +326,8 @@ export function GridCardHeader({
         </div>
         {description ? <p className="mt-0.5 text-xs text-slate-500">{description}</p> : null}
       </div>
-      {children ? <div className="flex shrink-0 flex-wrap items-center gap-2">{children}</div> : null}
+      {/* max-w-full: on a narrow screen the buttons wrap inside the card instead of running out of it. */}
+      {children ? <div className="flex max-w-full shrink-0 flex-wrap items-center gap-2">{children}</div> : null}
     </div>
   );
 }
@@ -389,25 +398,30 @@ export function GridBars({
   max,
   barTitle,
   label,
+  dense = false,
 }: {
   values: number[];
+  /** What a full-height bar stands for. Anything above zero counts, also far below 1. */
   max: number;
   /** Hover text for one bar. */
   barTitle: (value: number, index: number) => string;
   /** What the chart shows, for screen readers. */
   label: string;
+  /** Thinner bars, for many periods in a narrow column. */
+  dense?: boolean;
 }) {
-  const top = Math.max(1, max);
+  const top = max > 0 ? max : 1;
   return (
-    <span role="img" aria-label={label} className="inline-flex h-5 items-end gap-px">
+    <span role="img" aria-label={label} className="inline-flex h-5 items-stretch gap-px">
       {values.map((value, index) => (
-        <span
-          key={index}
-          title={barTitle(value, index)}
-          className={`w-1.5 rounded-[1px] ${value > 0 ? "bg-blue-500" : "bg-slate-200"}`}
-          // Empty periods keep a low stub, so the time axis stays readable; the smallest real bar is clearly taller.
-          style={{ height: value > 0 ? `${Math.max(25, Math.round((value / top) * 100))}%` : "2px" }}
-        />
+        // The hover text answers over the whole height, so a low bar is as easy to point at as a tall one.
+        <span key={index} title={barTitle(value, index)} className={`flex items-end ${dense ? "w-0.5" : "w-1.5"}`}>
+          <span
+            className={`w-full rounded-[1px] ${value > 0 ? "bg-blue-500" : "bg-slate-200"}`}
+            // Empty periods keep a low stub, so the time axis stays readable; the smallest real bar is clearly taller.
+            style={{ height: value > 0 ? `${Math.max(25, Math.round((value / top) * 100))}%` : "2px" }}
+          />
+        </span>
       ))}
     </span>
   );

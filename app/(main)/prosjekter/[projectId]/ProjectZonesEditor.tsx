@@ -21,7 +21,7 @@ import {
   standardButtonClass,
 } from "@/lib/buttonStyles";
 import { formatArea } from "@/lib/formatters";
-import { countPointsInRing, type LngLat } from "@/lib/geo";
+import { countPointsInRing, polygonAreaSquareMeters, type LngLat } from "@/lib/geo";
 import {
   MAX_PROJECT_ZONES,
   PROJECT_ZONE_COLORS,
@@ -648,23 +648,4 @@ function nextZoneName(zones: ProjectZone[]) {
   let counter = zones.length + 1;
   while (taken.has(`sone ${counter}`)) counter += 1;
   return `Sone ${counter}`;
-}
-
-/** Planar shoelace area on an equirectangular projection; accurate enough for site zones. */
-function polygonAreaSquareMeters(ring: ZoneRing) {
-  if (ring.length < 3) return 0;
-  const earthRadius = 6371008.8;
-  const toRad = (degrees: number) => (degrees * Math.PI) / 180;
-  const meanLat = toRad(ring.reduce((sum, [, lat]) => sum + lat, 0) / ring.length);
-  const points = ring.map(([lng, lat]) => [
-    earthRadius * toRad(lng) * Math.cos(meanLat),
-    earthRadius * toRad(lat),
-  ]);
-  let sum = 0;
-  for (let index = 0; index < points.length; index += 1) {
-    const [x1, y1] = points[index];
-    const [x2, y2] = points[(index + 1) % points.length];
-    sum += x1 * y2 - x2 * y1;
-  }
-  return Math.abs(sum) / 2;
 }

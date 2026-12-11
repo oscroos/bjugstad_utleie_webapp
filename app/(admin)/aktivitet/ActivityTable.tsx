@@ -44,6 +44,8 @@ type View = "all" | AuditCategory;
 
 const CATEGORY_TONE: Record<AuditCategory, GridTone> = {
   LOGIN: "slate",
+  // The colour of the banner an administrator sees while acting as another user.
+  IMPERSONATION: "amber",
   PROJECT: "blue",
   ACCESS: "violet",
   ZONES: "amber",
@@ -58,6 +60,7 @@ const CATEGORY_TONE: Record<AuditCategory, GridTone> = {
 // The order of the filter choices. Kinds that do not occur in the list are left out.
 const CATEGORY_ORDER: AuditCategory[] = [
   "LOGIN",
+  "IMPERSONATION",
   "PROJECT",
   "ACCESS",
   "ZONES",
@@ -94,6 +97,7 @@ export default function ActivityTable({ items, summary }: ActivityTableProps) {
         time: new Date(item.at).getTime(),
         searchText: searchTextOf([
           userLabel(item),
+          item.actingAs ? actingAsLabel(item.actingAs) : null,
           item.customer?.name,
           item.project?.label,
           item.categoryLabel,
@@ -149,18 +153,32 @@ export default function ActivityTable({ items, summary }: ActivityTableProps) {
       header: "Bruker",
       sortValue: ({ item }) => userLabel(item),
       className: "max-w-[15rem]",
-      cell: ({ item }) =>
-        item.user ? (
+      cell: ({ item }) => {
+        // An administrator who was acting as another user: the administrator did it, on that user's behalf.
+        const actingAs = item.actingAs ? (
+          <span className="block truncate text-xs text-amber-800" title={`Opptrådte som ${actingAsLabel(item.actingAs)}`}>
+            som {actingAsLabel(item.actingAs)}
+          </span>
+        ) : null;
+
+        return item.user ? (
           <span className="flex items-center gap-2.5">
             <GridAvatar name={item.user.name} seed={item.user.id} />
-            <button type="button" onClick={() => setSelectedUser(item.user)} className={gridLinkClass}>
-              {userLabel(item)}
-            </button>
+            <span className="min-w-0">
+              <button type="button" onClick={() => setSelectedUser(item.user)} className={`${gridLinkClass} block`}>
+                {userLabel(item)}
+              </button>
+              {actingAs}
+            </span>
           </span>
         ) : (
           // "System" for events without a person behind them, "Slettet bruker" when the person is gone.
-          <GridMuted>{userLabel(item)}</GridMuted>
-        ),
+          <>
+            <GridMuted>{userLabel(item)}</GridMuted>
+            {actingAs}
+          </>
+        );
+      },
     },
     {
       id: "category",
@@ -352,6 +370,10 @@ function formatTime(value: string) {
 function userLabel(item: ActivityItem) {
   if (item.user) return item.user.name?.trim() || "Ukjent navn";
   return item.userDeleted ? "Slettet bruker" : "System";
+}
+
+function actingAsLabel(actingAs: NonNullable<ActivityItem["actingAs"]>) {
+  return actingAs.name?.trim() || "ukjent bruker";
 }
 
 function customerLabel(item: ActivityItem) {

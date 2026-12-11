@@ -17,6 +17,12 @@ import {
   SESSION_MAX_AGE_SECONDS,
   SESSION_UPDATE_AGE_SECONDS,
 } from "./constants";
+import {
+  claimMatchesToken,
+  hasImpersonationClaim,
+  readImpersonationClaim,
+  sessionImpersonation,
+} from "./impersonation";
 
 const edgeAuthConfig: NextAuthConfig = {
   // Keep sessions JWT-only; no DB lookups required in the Edge runtime.
@@ -69,6 +75,13 @@ const edgeAuthConfig: NextAuthConfig = {
           DEV_VIPPS_BYPASS_ENABLED &&
           (user as any).devBypass === true;
       }
+      // Same rule as in lib/session-token.ts, so the middleware and the pages
+      // agree on who is signed in: a claim to be acting as another user that
+      // does not add up signs the user out.
+      if (hasImpersonationClaim(token)) {
+        const claim = readImpersonationClaim(token);
+        if (!claim || !claimMatchesToken(claim, token)) return null;
+      }
       return token;
     },
     async session({ session, token }) {
@@ -78,6 +91,11 @@ const edgeAuthConfig: NextAuthConfig = {
         copyUserFields(session.user as any, token as any);
         session.user.devBypass = Boolean((token as any).devBypass);
       }
+      // Set while an administrator acts as the user the session names. It may
+      // have run out of time: only lib/auth.ts, which can read the database,
+      // turns the session back into the administrator's.
+      const impersonation = sessionImpersonation(token);
+      if (impersonation) session.impersonation = impersonation;
       return session;
     },
   },

@@ -2,6 +2,7 @@ import {
   AUDIT_CATEGORY_LABELS,
   describeAuditAction,
   parseAuditChanges,
+  readAuditActingAs,
   readAuditString,
   type AuditCategory,
   type AuditChange,
@@ -30,6 +31,12 @@ export type ActivityItem = {
   user: ActivityUser | null;
   /** True when the entry names a user who has since been deleted. */
   userDeleted: boolean;
+  /**
+   * Set when `user` is an administrator who was acting as another user
+   * ("opptre som bruker"): the user they acted as. `name` is that user's
+   * current name, or the one stored with the entry if the user is gone.
+   */
+  actingAs: { id: string; name: string | null } | null;
   customer: { id: number; name: string | null } | null;
   /** `exists` is false when the project has been deleted; the label is then the stored snapshot. */
   project: { id: string; label: string; exists: boolean } | null;
@@ -117,6 +124,7 @@ export function toAuditActivity(row: AuditRow, lookups: Lookups): ActivityItem {
   const { category, label } = describeAuditAction(row.action, changes);
   const project = row.projectId ? lookups.projects.get(row.projectId) : undefined;
   const customerId = row.customerId ?? project?.customerId ?? null;
+  const actingAs = readAuditActingAs(row.metadata);
 
   return {
     id: `audit-${row.id}`,
@@ -126,6 +134,9 @@ export function toAuditActivity(row: AuditRow, lookups: Lookups): ActivityItem {
     description: label,
     user: row.userId ? lookups.users.get(row.userId) ?? null : null,
     userDeleted: Boolean(row.userId) && !lookups.users.has(row.userId as string),
+    actingAs: actingAs
+      ? { id: actingAs.id, name: lookups.users.get(actingAs.id)?.name?.trim() || actingAs.name }
+      : null,
     customer: customerId === null ? null : { id: customerId, name: lookups.customers.get(customerId) ?? null },
     project: row.projectId
       ? {
@@ -151,6 +162,7 @@ export function toLoginActivity(row: LoginRow): ActivityItem {
     description: `Logget inn med ${providerLabel}`,
     user: row.user,
     userDeleted: false,
+    actingAs: null,
     customer: null,
     project: null,
     changes: [],
@@ -196,6 +208,8 @@ export async function loadActivityForAdmin(): Promise<ActivityResult> {
 
     const userIds = unique([
       ...auditRows.map((row) => row.userId),
+      // Users an administrator acted as when the entry was written.
+      ...auditRows.map((row) => readAuditActingAs(row.metadata)?.id),
       // Users named in older access entries, see legacyAccessChanges.
       ...auditRows.flatMap((row) => LEGACY_USER_KEYS.map((key) => readAuditString(row.metadata, key))),
     ]);

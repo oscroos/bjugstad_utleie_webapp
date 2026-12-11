@@ -64,6 +64,12 @@ export async function POST(req: Request) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
+  // Accepting the terms is the user's own act. An administrator who is acting
+  // as the user ("opptre som bruker") cannot do it for them.
+  if (session.impersonation) {
+    return NextResponse.json({ error: "acting_as_user" }, { status: 403 });
+  }
+
   const payload = await req.json().catch(() => ({}));
   const versionFromClient = payload?.acceptedTermsVersion;
 

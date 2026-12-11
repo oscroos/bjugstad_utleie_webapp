@@ -10,6 +10,7 @@ export type AuditChange = {
 
 export type AuditCategory =
   | "LOGIN"
+  | "IMPERSONATION"
   | "PROJECT"
   | "ACCESS"
   | "ZONES"
@@ -22,6 +23,7 @@ export type AuditCategory =
 
 export const AUDIT_CATEGORY_LABELS: Record<AuditCategory, string> = {
   LOGIN: "Innlogging",
+  IMPERSONATION: "Opptre som bruker",
   PROJECT: "Prosjekt",
   ACCESS: "Brukertilganger",
   ZONES: "Anleggssoner",
@@ -34,6 +36,9 @@ export const AUDIT_CATEGORY_LABELS: Record<AuditCategory, string> = {
 };
 
 const ACTIONS: Record<string, { category: AuditCategory; label: string }> = {
+  // An administrator acting as another user. Written by lib/session-token.ts.
+  "impersonation.start": { category: "IMPERSONATION", label: "Begynte å opptre som bruker" },
+  "impersonation.stop": { category: "IMPERSONATION", label: "Sluttet å opptre som bruker" },
   "project.create": { category: "PROJECT", label: "Opprettet prosjekt" },
   "project.setup.update": { category: "PROJECT", label: "Endret prosjektoppsett" },
   "project.zones.updated": { category: "ZONES", label: "Endret anleggssoner" },
@@ -104,6 +109,18 @@ export function readAuditString(metadata: unknown, key: string): string | null {
   if (!isRecord(metadata)) return null;
   const value = metadata[key];
   return typeof value === "string" && value.trim() ? value : null;
+}
+
+/**
+ * The user an administrator was acting as ("opptre som bruker") when the entry
+ * was written. The entry itself is logged on the administrator. The name is the
+ * one the user had at the time, and null when it was not known.
+ */
+export function readAuditActingAs(metadata: unknown): { id: string; name: string | null } | null {
+  if (!isRecord(metadata) || !isRecord(metadata.actingAs)) return null;
+  const { id, name } = metadata.actingAs;
+  if (typeof id !== "string" || !id) return null;
+  return { id, name: typeof name === "string" && name.trim() ? name : null };
 }
 
 // ---------------------------------------------------------------------------

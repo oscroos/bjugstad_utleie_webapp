@@ -1,4 +1,5 @@
 import type { DefaultSession, DefaultUser } from "next-auth";
+import type { SessionImpersonation } from "@/lib/impersonation";
 
 declare module "next-auth" {
   interface User extends DefaultUser {
@@ -39,5 +40,10 @@ declare module "next-auth" {
         } | null;
       }[];
     };
+    /**
+     * Set while an administrator acts as the user in `user` ("opptre som
+     * bruker"): who the administrator is, and when it ends by itself.
+     */
+    impersonation?: SessionImpersonation;
   }
 }

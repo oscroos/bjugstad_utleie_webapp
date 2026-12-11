@@ -96,7 +96,12 @@ export default function OnboardingPage() {
             router.replace("/");
             router.refresh();
         } else {
-            setError("Kunne ikke lagre bekreftelsen. Prøv igjen.");
+            // 403: an administrator who is acting as the user cannot accept the terms for them.
+            setError(
+                res.status === 403
+                    ? "Vilkårene må godtas av brukeren selv."
+                    : "Kunne ikke lagre bekreftelsen. Prøv igjen.",
+            );
             setSubmitting(false);
         }
     }

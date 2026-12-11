@@ -5,10 +5,12 @@
 /**
  * The page fills the window: the whole height beside the sidebar, and on a
  * phone the height below the top bar (4.25 rem tall, see components/Navbar.tsx).
+ * --app-top is the height of the banner at the top of the window while an
+ * administrator acts as another user, and 0 otherwise (app/globals.css).
  * The height is also kept in --kart-height, for what is sized from it.
  */
 export const KART_ROOT_CLASS =
-  "relative isolate h-[var(--kart-height)] w-full overflow-hidden bg-slate-100 [--kart-height:calc(100dvh_-_4.25rem)] md:[--kart-height:100dvh]";
+  "relative isolate h-[var(--kart-height)] w-full overflow-hidden bg-slate-100 [--kart-height:calc(100dvh_-_4.25rem_-_var(--app-top))] md:[--kart-height:calc(100dvh_-_var(--app-top))]";
 
 /**
  * How tall the list under the map is until the user drags it: a third of the

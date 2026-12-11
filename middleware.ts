@@ -7,6 +7,7 @@ import { NextResponse, type NextRequest } from "next/server";
 // Use Edge-safe auth to avoid bundling Prisma/native binaries in middleware
 import { auth } from "@/lib/auth-edge";
 import { IS_DEV, LAST_PROJECT_COOKIE, LATEST_TERMS_VERSION } from "@/lib/constants";
+import { isImpersonationOver } from "@/lib/impersonation";
 
 export async function middleware(req: NextRequest) {
   const url = new URL(req.url);
@@ -34,7 +35,11 @@ export async function middleware(req: NextRequest) {
     session?.user?.acceptedTermsVersion === LATEST_TERMS_VERSION;
   const hasLoggedInBefore = Boolean(session?.user?.lastLoginAt);
   const isDevBypassSession = IS_DEV && session?.user?.devBypass === true;
-  const needsOnboarding = Boolean(session) && !isDevBypassSession && (!acceptedLatestTerms || !hasLoggedInBefore);
+  // An administrator acting as another user ("opptre som bruker") is not sent
+  // through that user's onboarding: accepting the terms is the user's own act.
+  const impersonation = session?.impersonation;
+  const needsOnboarding =
+    Boolean(session) && !isDevBypassSession && !impersonation && (!acceptedLatestTerms || !hasLoggedInBefore);
 
   if (needsOnboarding) {
     if (!pathname.startsWith("/onboarding") && !pathname.startsWith("/api/auth") && !pathname.startsWith("/api/onboarding")) {
@@ -42,9 +47,15 @@ export async function middleware(req: NextRequest) {
     }
   }
 
+  // When the time for acting as another user is up, the pages turn the session
+  // back into the administrator's, or sign out if the administrator is gone.
+  // The middleware cannot tell which, so it does not send such a session away
+  // from /login: that would go round in circles if the answer is "signed out".
+  const impersonationOver = impersonation ? isImpersonationOver(impersonation) : false;
+
   // If user is already authenticated and opens /login manually,
   // send them to the intended callback (or /).
-  if (session && pathname === "/login") {
+  if (session && !impersonationOver && pathname === "/login") {
     const target = url.searchParams.get("callbackUrl") || "/";
     return NextResponse.redirect(new URL(target, url.origin));
   }

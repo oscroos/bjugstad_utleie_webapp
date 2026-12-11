@@ -9,5 +9,8 @@ export default defineConfig({
   },
   test: {
     clearMocks: true,
+    // next-auth imports "next/server" without a file extension, which Node on its
+    // own cannot find. Letting the test runner process the package resolves it.
+    server: { deps: { inline: ["next-auth"] } },
   },
 });

@@ -1,8 +1,9 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { IconLoader2, IconPlus, IconTrash } from "@tabler/icons-react";
+import { IconLoader2, IconPlus, IconTrash, IconUserShare } from "@tabler/icons-react";
 import { useRouter } from "next/navigation";
+import { useSession } from "next-auth/react";
 import DataGrid, { type GridColumn } from "@/components/DataGrid";
 import { GridAvatar, GridFact, GridFacts, GridMuted, GridPill } from "@/components/DataGridParts";
 import { useDialogs } from "@/components/dialogs/ConfirmDialog";
@@ -16,9 +17,11 @@ import {
   DialogSection,
   DialogSkeleton,
 } from "@/components/dialogs/DialogFrame";
+import { useActAs } from "@/components/useActAs";
 import {
   destructiveIconButtonClass,
   destructiveOutlineButtonClass,
+  secondaryButtonClass,
   standardButtonClass,
   standardButtonCompactClass,
 } from "@/lib/buttonStyles";
@@ -67,6 +70,8 @@ type UserAccessDialogProps = {
 
 export default function UserAccessDialog({ userId, initialUser, onClose, onChanged }: UserAccessDialogProps) {
   const router = useRouter();
+  const { data: session } = useSession();
+  const { actAs, pendingId: actingAsId } = useActAs();
   const [loading, setLoading] = useState(false);
   const { confirm } = useDialogs();
   const [error, setError] = useState<string | null>(null);
@@ -268,6 +273,8 @@ export default function UserAccessDialog({ userId, initialUser, onClose, onChang
 
   const isSuperAdmin = user?.role === "super_admin";
   const ready = !loading && !error;
+  // "Opptre som bruker": not for yourself, and not for other administrators.
+  const canActAs = Boolean(user) && !isSuperAdmin && Boolean(session?.user?.id) && user?.id !== session?.user?.id;
 
   const accessColumns: GridColumn<UserAccess>[] = [
     {
@@ -347,14 +354,29 @@ export default function UserAccessDialog({ userId, initialUser, onClose, onChang
       onClose={onClose}
       closeLabel={ready && isDirty ? "Avbryt" : "Lukk"}
       footerStart={
-        <button
-          type="button"
-          onClick={handleDelete}
-          disabled={!ready || saving}
-          className={destructiveOutlineButtonClass}
-        >
-          Slett bruker
-        </button>
+        <>
+          <button
+            type="button"
+            onClick={handleDelete}
+            disabled={!ready || saving}
+            className={destructiveOutlineButtonClass}
+          >
+            Slett bruker
+          </button>
+          {canActAs && user ? (
+            <button
+              type="button"
+              onClick={() => void actAs(user)}
+              // Unsaved access changes would not be part of what the administrator then sees.
+              disabled={!ready || saving || isDirty || actingAsId !== null}
+              title={isDirty ? "Lagre eller forkast endringene først" : undefined}
+              className={secondaryButtonClass}
+            >
+              <IconUserShare className="h-4 w-4" />
+              Opptre som bruker
+            </button>
+          ) : null}
+        </>
       }
       footerNote={
         !ready ? null : saveError ?? deleteError ? (

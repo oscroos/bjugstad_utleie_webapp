@@ -119,7 +119,13 @@ export async function PATCH(request: Request) {
     }
 
     if (action === "sign") {
-      const signedBy = session.user.name ?? session.user.email ?? "Kunde";
+      const signer = session.user.name ?? session.user.email ?? "Kunde";
+      // An administrator who is acting as the user ("opptre som bruker") signs on
+      // the user's behalf. The signature says so: it is stored on the call-off
+      // and sent to the lessor, and must not read as the user's own.
+      const signedBy = session.impersonation
+        ? `${signer} (signert av administrator ${session.impersonation.adminName?.trim() || "uten navn"} på vegne av brukeren)`
+        : signer;
       const result = await signCallOff({ callOffId, customerId, signedBy });
 
       await writeAuditLog({

@@ -1,6 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
+import { IconLoader2, IconUserShare } from "@tabler/icons-react";
 import { useRouter } from "next/navigation";
 import DataGrid, { type GridColumn } from "@/components/DataGrid";
 import {
@@ -26,8 +27,10 @@ import CustomerAccessDialog, {
   type CustomerAccessEntry,
 } from "@/components/dialogs/CustomerAccessDialog";
 import UserAccessDialog from "@/components/dialogs/UserAccessDialog";
+import { useActAs } from "@/components/useActAs";
 import { fetchCustomerDetails } from "@/lib/api/customers";
 import { formatDayCount } from "@/lib/agreement-status";
+import { secondaryIconButtonClass } from "@/lib/buttonStyles";
 import { formatPhone, formatDate } from "@/lib/formatters";
 import { ACTIVITY_WEEKS, type UserActivity } from "@/lib/user-activity";
 
@@ -124,6 +127,7 @@ export default function UsersTable({ users, currentUserId, activity }: UsersTabl
   const [view, setView] = useState<View>("all");
   const [search, setSearch] = useState("");
   const router = useRouter();
+  const { actAs, pendingId: actingAsId } = useActAs();
 
   const rows = useMemo<Row[]>(
     () =>
@@ -207,6 +211,35 @@ export default function UsersTable({ users, currentUserId, activity }: UsersTabl
           ) : null}
         </span>
       ),
+    },
+    {
+      // "Opptre som bruker": see the portal as this user. Not for yourself, and
+      // not for other administrators. It stands next to the name, because the
+      // grid is wider than most screens and its last columns are out of view.
+      id: "actAs",
+      header: "",
+      className: "w-px",
+      cell: ({ user, status }) =>
+        status === "ADMIN" || user.id === currentUserId ? null : (
+          <button
+            type="button"
+            onClick={(event) => {
+              // The row itself opens the user; this button has its own target.
+              event.stopPropagation();
+              void actAs(user);
+            }}
+            disabled={actingAsId !== null}
+            className={secondaryIconButtonClass}
+            aria-label={`Opptre som ${user.name?.trim() || "brukeren"}`}
+            title="Opptre som bruker"
+          >
+            {actingAsId === user.id ? (
+              <IconLoader2 className="h-4 w-4 animate-spin" />
+            ) : (
+              <IconUserShare className="h-4 w-4" />
+            )}
+          </button>
+        ),
     },
     {
       id: "role",

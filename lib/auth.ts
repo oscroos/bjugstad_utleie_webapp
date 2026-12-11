@@ -15,14 +15,20 @@ import NextAuth from "next-auth";
 import { PrismaAdapter } from "@auth/prisma-adapter";
 import { prisma } from "./prisma";
 import Vipps from "next-auth/providers/vipps";
-import type { NextAuthConfig } from "next-auth";
+import type { NextAuthConfig, Session } from "next-auth";
 import Credentials from "next-auth/providers/credentials";
 import { decideVippsSignIn, readVippsClaims } from "./vipps-sign-in";
+import { sessionImpersonation, type ImpersonationCommand } from "./impersonation";
+import {
+  copyUserFields,
+  loadSessionAccesses,
+  recordSignOutWhileActing,
+  settleSessionToken,
+} from "./session-token";
 import {
   DEV_VIPPS_BYPASS_ENABLED,
   IS_DEV,
   VIPPS_DATA_REQUESTS,
-  SESSION_USER_FIELDS,
   SESSION_MAX_AGE_SECONDS,
   SESSION_UPDATE_AGE_SECONDS,
   DEV_BYPASS_USER_ID,
@@ -150,9 +156,9 @@ export const authConfig: NextAuthConfig = {
       return origin ? new URL(path, origin).toString() : path;
     },
 
-    // Runs whenever a JWT is created/updated (e.g., after Vipps callback).
-    // Put extra fields you care about onto the token.
+    // Runs every time the session token is created, read or updated.
     async jwt({ token, user, account, trigger, session }) {
+      // At sign-in: the user's fields go onto a new token.
       if (user) {
         const userId = typeof user.id === "string" ? user.id : undefined;
         if (userId) {
@@ -167,25 +173,12 @@ export const authConfig: NextAuthConfig = {
           DEV_VIPPS_BYPASS_ENABLED &&
           (user.devBypass === true);
       }
-      if (trigger === "update") {
-        if (session?.user) {
-          copyUserFields(token as any, session.user as any);
-          token.accesses = Array.isArray(session.user.accesses)
-            ? session.user.accesses
-            : token.accesses;
-          if (typeof session.user.devBypass === "boolean") {
-            (token as any).devBypass = session.user.devBypass;
-          }
-        } else if (token.uid) {
-          const latest = await prisma.user.findUnique({ where: { id: token.uid as string } });
-          copyUserFields(token as any, latest as any);
-          token.accesses = await loadSessionAccesses(token.uid as string);
-        }
-        if (typeof session?.acceptedTerms === "boolean") {
-          token.acceptedTerms = session.acceptedTerms;
-        }
-      }
-      return token;
+
+      // After that the token only changes from what the database says. `session`
+      // is what the browser sent with an update and is never copied into the
+      // token: the token decides who the user is and what they may do.
+      // Acting as another user starts and ends here too (lib/session-token.ts).
+      return settleSessionToken(token, trigger === "update" ? { data: session } : null);
     },
 
     // Shape what `useSession()` sees on the client.
@@ -197,6 +190,9 @@ export const authConfig: NextAuthConfig = {
         session.user.devBypass = Boolean((token as any).devBypass);
         session.user.accesses = (token as any).accesses ?? [];
       }
+      // Set while an administrator acts as the user the session names.
+      const impersonation = sessionImpersonation(token);
+      if (impersonation) session.impersonation = impersonation;
       return session;
     },
   },
@@ -237,6 +233,11 @@ export const authConfig: NextAuthConfig = {
         // Fail-open: do not block auth if logging fails.
       }
     },
+
+    // Signing out while acting as another user ends that too, and is logged like any other end.
+    async signOut(message) {
+      if ("token" in message) await recordSignOutWhileActing(message.token);
+    },
   },
 };
 
@@ -244,61 +245,22 @@ export const authConfig: NextAuthConfig = {
 // - `handlers`: bound to /api/auth/[...nextauth] (serves Vipps signin/callback endpoints).
 // - `auth`: server helper to read the current session (used by middleware, route handlers, RSC).
 // - `signIn`/`signOut`: server-side helpers if you need them in actions/handlers.
-export const { handlers, auth, signIn, signOut } = NextAuth(authConfig);
+const nextAuth = NextAuth(authConfig);
+export const { handlers, auth, signIn, signOut } = nextAuth;
+
+/**
+ * Asks for the session to start or stop acting as another user, from a route
+ * handler. It is a session update like any other: the `jwt` callback above
+ * decides whether it happens, and the new cookie is set on the response.
+ * Returns the session afterwards (null if it ended with nobody signed in).
+ */
+export function requestImpersonation(command: ImpersonationCommand): Promise<Session | null> {
+  // The update is typed for session fields; what is sent here is a request, read by parseImpersonationCommand.
+  return nextAuth.unstable_update({ impersonation: command } as unknown as Partial<Session>);
+}
 
 
 // ========= HHELPER FUNCTIONS ==========
-
-// copyUserFields pushes the whitelisted profile columns from one object into another
-// so the JWT/session always mirrors the latest Prisma user record without re-specifying
-// each field in every callback.
-function copyUserFields(target: Record<string, unknown>, source: Record<string, unknown> | null | undefined) {
-  if (!source) return;
-  for (const key of SESSION_USER_FIELDS) {
-    if (source[key] !== undefined) {
-      target[key] = source[key] instanceof Date ? source[key].toISOString() : source[key];
-    }
-  }
-}
-
-async function loadSessionAccesses(userId: string) {
-  try {
-    const entries = await (prisma as any).userCustomerAccess.findMany({
-      where: { userId },
-      select: {
-        customerId: true,
-        role: true,
-        customer: {
-          select: {
-            name: true,
-            customer_number: true,
-          },
-        },
-      },
-      orderBy: {
-        customer: {
-          name: "asc",
-        },
-      },
-    });
-
-    type AccessEntry = typeof entries[number];
-
-    return entries.map((entry: AccessEntry) => ({
-      customerId: entry.customerId,
-      role: entry.role,
-      customer: entry.customer
-        ? {
-          name: entry.customer.name,
-          customer_number: entry.customer.customer_number,
-        }
-        : null,
-    }));
-  } catch (error) {
-    console.error("Failed to load accesses for user", userId, error);
-    return [];
-  }
-}
 
 async function loadDevBypassUser() {
   const select = {

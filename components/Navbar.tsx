@@ -397,9 +397,9 @@ export default function ResponsiveNav({
         </Link>
       </header>
 
-      {/* Wide screens: the sidebar, which folds down to a strip of icons. */}
+      {/* Wide screens: the sidebar, which folds down to a strip of icons. --app-top: see app/globals.css. */}
       <aside
-        className={`hidden md:fixed md:inset-y-0 md:left-0 md:z-40 md:flex md:flex-col md:transition-[width] md:duration-200 md:ease-out motion-reduce:transition-none ${SURFACE} ${
+        className={`hidden md:fixed md:bottom-0 md:left-0 md:top-[var(--app-top)] md:z-40 md:flex md:flex-col md:transition-[width] md:duration-200 md:ease-out motion-reduce:transition-none ${SURFACE} ${
           collapsed ? "md:w-16" : "md:w-56"
         }`}
       >
@@ -454,7 +454,7 @@ export default function ResponsiveNav({
         aria-modal="true"
         aria-label="Meny"
         inert={!drawerOpen}
-        className={`fixed inset-y-0 left-0 z-50 flex w-64 max-w-[85vw] flex-col shadow-2xl transition-transform duration-200 ease-out motion-reduce:transition-none md:hidden ${SURFACE} ${
+        className={`fixed bottom-0 left-0 top-[var(--app-top)] z-50 flex w-64 max-w-[85vw] flex-col shadow-2xl transition-transform duration-200 ease-out motion-reduce:transition-none md:hidden ${SURFACE} ${
           drawerOpen ? "translate-x-0" : "-translate-x-full"
         }`}
       >

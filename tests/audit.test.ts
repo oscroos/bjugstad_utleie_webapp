@@ -231,6 +231,66 @@ describe("activity entries", () => {
 
   it("describes a login", () => {
     const login = toLoginActivity({ id: "l1", provider: "vipps", loggedAt: new Date("2026-11-22T09:00:00Z"), user: null });
-    expect(login).toMatchObject({ category: "LOGIN", description: "Logget inn med Vipps", changes: [] });
+    expect(login).toMatchObject({ category: "LOGIN", description: "Logget inn med Vipps", changes: [], actingAs: null });
+  });
+});
+
+describe("activity entries from an administrator acting as another user", () => {
+  const lookups = {
+    users: new Map([
+      ["u-admin", { id: "u-admin", name: "Kari Admin", phone: null, email: null, role: "super_admin" }],
+      ["u1", { id: "u1", name: "Ola Nytt Navn", phone: null, email: null, role: "customer" }],
+    ]),
+    customers: new Map<number, string | null>(),
+    projects: new Map<string, { projectNumber: string; name: string; customerId: number }>(),
+  };
+  const row = {
+    id: "a1",
+    customerId: null,
+    userId: "u-admin",
+    projectId: null,
+    action: "impersonation.start",
+    metadata: { actingAs: { id: "u1", name: "Ola Kunde" }, expiresAt: "2026-12-10T11:00:00.000Z" } as unknown,
+    createdAt: new Date("2026-12-10T10:00:00Z"),
+  };
+
+  it("describes when it began and ended", () => {
+    expect(describeAuditAction("impersonation.start")).toEqual({
+      category: "IMPERSONATION",
+      label: "Begynte å opptre som bruker",
+    });
+    expect(describeAuditAction("impersonation.stop")).toEqual({
+      category: "IMPERSONATION",
+      label: "Sluttet å opptre som bruker",
+    });
+  });
+
+  it("names the administrator as the one who did it, and the user they acted as", () => {
+    expect(toAuditActivity(row, lookups)).toMatchObject({
+      category: "IMPERSONATION",
+      categoryLabel: "Opptre som bruker",
+      user: { id: "u-admin", name: "Kari Admin" },
+      // The user's name as it is now.
+      actingAs: { id: "u1", name: "Ola Nytt Navn" },
+    });
+  });
+
+  it("carries the note on everything the administrator did as that user", () => {
+    const item = toAuditActivity({ ...row, action: "call_off.sign", customerId: 42 }, lookups);
+    expect(item).toMatchObject({ category: "CALL_OFF", user: { id: "u-admin" }, actingAs: { id: "u1" } });
+  });
+
+  it("keeps the stored name when the user is gone, and copes with a name that was never known", () => {
+    const gone = toAuditActivity({ ...row, metadata: { actingAs: { id: "u-gone", name: "Slettet Kunde" } } }, lookups);
+    expect(gone.actingAs).toEqual({ id: "u-gone", name: "Slettet Kunde" });
+
+    const unnamed = toAuditActivity({ ...row, metadata: { actingAs: { id: "u-gone", name: null } } }, lookups);
+    expect(unnamed.actingAs).toEqual({ id: "u-gone", name: null });
+  });
+
+  it("has no note on ordinary entries, or when the stored note is malformed", () => {
+    expect(toAuditActivity({ ...row, action: "project.create", metadata: {} }, lookups).actingAs).toBeNull();
+    expect(toAuditActivity({ ...row, metadata: { actingAs: "u1" } }, lookups).actingAs).toBeNull();
+    expect(toAuditActivity({ ...row, metadata: { actingAs: { name: "Ola" } } }, lookups).actingAs).toBeNull();
   });
 });

@@ -6,6 +6,8 @@ import { unstable_rethrow } from "next/navigation";
 import type { Session } from "next-auth";
 import "./globals.css";
 import AuthProvider from "@/components/AuthProvider";
+import IdentityWatch from "@/components/IdentityWatch";
+import ImpersonationBanner from "@/components/ImpersonationBanner";
 import RouteShell from "@/components/RouteShell";
 import ConfirmDialogProvider from "@/components/dialogs/ConfirmDialog";
 import { auth } from "@/lib/auth";
@@ -41,12 +43,19 @@ async function readSession(): Promise<Session | undefined> {
 export default async function RootLayout({ children }: { children: React.ReactNode }) {
   const [session, cookieStore] = await Promise.all([readSession(), cookies()]);
   const sidebarCollapsed = cookieStore.get(SIDEBAR_COOKIE)?.value === SIDEBAR_COOKIE_COLLAPSED;
+  // Set while an administrator acts as the user in the session ("opptre som bruker").
+  const impersonation = session?.impersonation ?? null;
 
   return (
-    <html lang="no">
+    // data-acting-as makes room for the banner at the top of the window (app/globals.css).
+    <html lang="no" data-acting-as={impersonation ? "" : undefined}>
       <body className={`${geistSans.variable} ${geistMono.variable} antialiased`}>
         <AuthProvider session={session}>
           <ConfirmDialogProvider>
+            {impersonation ? (
+              <ImpersonationBanner userName={session?.user?.name ?? null} expiresAt={impersonation.expiresAt} />
+            ) : null}
+            <IdentityWatch userId={session?.user?.id ?? null} actingSince={impersonation?.startedAt ?? null} />
             <RouteShell sidebarCollapsed={sidebarCollapsed}>{children}</RouteShell>
           </ConfirmDialogProvider>
         </AuthProvider>

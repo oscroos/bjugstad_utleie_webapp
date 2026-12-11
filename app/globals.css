@@ -18,6 +18,34 @@ body {
   font-family: Arial, Helvetica, sans-serif;
 }
 
+/*
+ * While an administrator acts as another user, a banner is fixed to the top of
+ * the window (components/ImpersonationBanner.tsx, switched on by data-acting-as
+ * in app/layout.tsx). --app-top is the banner's height, and 0 the rest of the
+ * time. Whatever is placed against the top of the window starts below it.
+ */
+:root {
+  --app-top: 0px;
+}
+
+html[data-acting-as] {
+  --app-top: 2.5rem;
+}
+
+html[data-acting-as] body {
+  padding-top: var(--app-top);
+}
+
+/* A page that fills the window is that much shorter. */
+html[data-acting-as] .min-h-screen {
+  min-height: calc(100vh - var(--app-top));
+}
+
+/* Dialogs, and the dimmed layer behind them, cover the window below the banner. */
+html[data-acting-as] .fixed.inset-0 {
+  top: var(--app-top);
+}
+
 .machine-popup .maplibregl-popup-content {
   background: transparent;
   padding: 0;
